@@ -1,6 +1,6 @@
 # 弹射滑翔机实验室 / Catapult Glider Lab
 
-A static site for middle-school students (about 11–14) in the spirit of a Science Olympiad flight event. You set the center of gravity, the wing-to-tail angle, the launch angle, and how far the rubber band is stretched, then watch a small glider climb, pull over, and glide. Bad trims stall, porpoise, loop, or dive. Flights stay on screen so they can be compared.
+A static site for middle-school students (about 11–14) in the spirit of a Science Olympiad flight event. You set the center of gravity, the wing-to-tail angle, the launch angle, how far the rubber band is stretched, and the wing bank at release, then watch a small glider climb, pull over, and glide. A banked launch curves. Too much bank can spiral down. Bad trims stall, porpoise, loop, or dive. Each launch is a row in the comparison table beside the view.
 
 The page is Chinese by default, with an English toggle. There is no backend. `npm run build` writes a `dist/` folder that can be hosted on GitHub Pages as-is.
 
@@ -26,7 +26,7 @@ Asset URLs are relative (`base: './'` in `vite.config.ts`), so the same build wo
 npm test
 ```
 
-Vitest covers the rubber-band force and energy, the lift curve through stall, induced drag, static stability ahead of and behind the neutral point, and a few full flights: a sensible trim, energy loss after the band goes slack, faster launches from more stretch, a dive from too little decalage, and a stall or loop from an aft center of gravity or a very steep launch.
+Vitest covers the rubber-band force and energy, the lift curve through stall, induced drag, static stability ahead of and behind the neutral point, launch bank (the right wing drops and the path curves the corresponding way), and a few full flights: a sensible trim, energy loss after the band goes slack, faster launches from more stretch, a dive from too little decalage, a stall or loop from an aft center of gravity or a very steep launch, and a spiral from a 45° launch bank.
 
 ## Deploy to GitHub Pages
 
@@ -46,18 +46,21 @@ After that, every push to `main` deploys with the workflow’s `GITHUB_TOKEN` (`
 
 ## What the screen is doing
 
-Four sliders, each with a unit and a reset:
+Five sliders, each with a unit and its own reset:
 
 1. **Center of gravity** — percent of wing chord from the leading edge (also shown in millimetres).
 2. **Wing-to-tail angle (decalage)** — wing incidence minus horizontal-tail incidence. The tail chord is the body reference, so this is how much the wing is tilted up relative to the tail.
 3. **Launch angle** — fuselage elevation above the horizon when the band is released.
 4. **Rubber stretch** — extension past the band’s resting length.
+5. **Launch bank** — angle between the wings and the horizontal at release, from −45° to +45°. Positive means the right wing is lower.
 
-After each flight the card shows distance from the launch point, flight time, maximum height, and the speed at the moment the band goes slack. Older paths stay in different colors. **Clear paths** removes them. During flight the HUD shows speed, wing angle of attack, altitude, and lift and drag in gram-force (so they can be compared with the 6.5 g weight) and in newtons.
+The comparison table sits at the top of the side panel, one row per launch: the run number in that flight’s trajectory color, the five settings, then **flight time (滞空时间)** in large type, distance, and maximum height. The longest flight time is highlighted. **Reset** clears every row and every trajectory so a new set of experiments can start. **Reset sliders** only puts the five controls back to their defaults.
 
-The chase camera follows the glider. **Side** looks at it from the east so pitch and the turn are easier to see. The ground has a 1 m grid and posts every 5 m.
+After each flight the card leads with flight time, then distance, maximum height, and the speed when the band goes slack. During flight the HUD shows speed, wing angle of attack, altitude, and lift and drag in gram-force (so they can be compared with the 6.5 g weight) and in newtons.
 
-The hint under the numbers is chosen from the simulated motion, not from the slider positions alone: a recovered glide, a brief mush at the top of the zoom, a loop, a stall, porpoising, a dive, or a short sinking flight.
+The chase camera follows the glider. **Side** looks from the east and frames every trajectory currently drawn — the launch, the top of the climb, the glide to the ground, and banked paths that curve off the straight line — with a margin so the result card does not cover the landing. The mouse wheel and a two-finger pinch zoom that view; **Fit view** puts the zoom back to the framed path. The ground has a 1 m grid and posts every 5 m.
+
+The hint under the numbers is chosen from the simulated motion: a recovered glide, a brief mush at the top of the zoom, a curving banked launch, a spiral dive, a loop, a stall, porpoising, a dive, or a short sinking flight.
 
 ## Physics model
 
@@ -129,7 +132,7 @@ which is the far-wake result (about twice the wing’s induced angle) with a 0.8
 
 On top of the tail’s rate damping, the wing is given a pitch-damping derivative C_m,q = −10 (moment coefficient per unit of q c / 2V). A textbook wing is closer to −1 or −2; the tail already supplies the larger share through the local-flow calculation above. The extra wing term is there so the short-period motion after the zoom settles into the glide instead of dropping the nose through the floor on the first phugoid half-cycle. It is the least standard number in the model, and it is called out here for that reason.
 
-Dihedral does not come from a strip integration. A roll moment C_lβ = −Γ a_w × 0.28 multiplies sideslip, and roll damping is C_lp = −0.45 on the usual pb/2V. The fin’s own force and moment provide the weathercock stability and the yaw damping. The small fixed rudder is what starts the turn.
+Dihedral does not come from a strip integration. A roll moment C_lβ = −Γ a_w × 0.28 multiplies sideslip, and roll damping is C_lp = −0.45 on the usual pb/2V. The fin’s own force and moment provide the weathercock stability and the yaw damping. The small fixed rudder starts a gentle right turn even with wings level. Launch bank is separate: the attitude at release is the launch elevation, then a roll about the nose. Positive bank rotates the right wing down, so the lift vector (body “up”) gains a component toward the right. The flight path curves that way, with sideslip and a roll moment from the 7° dihedral that tries to level the wings. Around 15–30° the glider still climbs and glides, but the track bends. At 45° the bank stays large while it is already descending and the turn tightens into a spiral dive. A unit test checks that +30° and −30° finish on opposite sides of the launch line, and that 45° is labeled a spiral.
 
 ### Rubber launch
 
@@ -168,7 +171,7 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 
 默认是中文。右上角可以换成英文。
 
-四个旋钮分别是重心（从前缘算起的弦长百分比）、机翼比尾翼多翘起的角度、发射仰角，和皮筋比原长多拉出的长度。发射之后，画面上会留下这一次的距离、时间和最高点。多飞几次，彩色轨迹会叠在一起。
+五个旋钮分别是重心（从前缘算起的弦长百分比）、机翼比尾翼多翘起的角度、发射仰角、皮筋比原长多拉出的长度，和松手时机翼的倾斜角（正值表示右机翼较低）。右侧对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。重置会清掉表和轨迹；恢复默认旋钮只把五个旋钮拨回去。
 
 飞得好的时候，它会爬升、在最高点附近改平，然后滑翔。重心太后或机翼角度太大，容易失速、上下晃，甚至翻跟头。重心太前或机翼角度太小，会一头扎下去。皮筋拉得越长，出手越快，大约从每秒十几米到二十多米。
 

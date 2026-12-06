@@ -20,6 +20,7 @@ export interface SceneHandle {
   clearTrails: () => void;
   setCamera: (mode: CamMode) => void;
   snapCamera: () => void;
+  fitView: () => void;
   render: () => void;
   dispose: () => void;
 }
@@ -71,7 +72,7 @@ export function createScene(host: HTMLElement): SceneHandle {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xd4ecf8, 28, 80);
 
-  const camera = new THREE.PerspectiveCamera(48, 1, 0.05, 250);
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.05, 800);
   camera.position.set(-2.2, 2.2, 3.2);
 
   scene.add(new THREE.HemisphereLight(0xf4fbff, 0x8fa86a, 1.05));
@@ -121,7 +122,10 @@ export function createScene(host: HTMLElement): SceneHandle {
 
   let mode: CamMode = 'chase';
   let snap = true;
+  /** 1 fits the trajectories. Smaller pulls the camera closer. */
+  let zoom = 1;
   const look = new THREE.Vector3(0, 1.2, 0);
+  const lookTarget = new THREE.Vector3(0, 1.2, 0);
   const desired = new THREE.Vector3();
   const bodyX = new THREE.Vector3();
   const bodyY = new THREE.Vector3();
@@ -269,45 +273,123 @@ export function createScene(host: HTMLElement): SceneHandle {
     trailData.clear();
   }
 
-  function frameCamera() {
-    if (mode === 'chase') {
-      const back = bodyX.clone();
-      back.y = THREE.MathUtils.clamp(back.y, -0.25, 0.45);
-      if (back.lengthSq() < 0.05) back.set(1, 0, 0);
-      back.normalize();
-      desired.copy(gliderPos).addScaledVector(back, -5.2);
-      desired.y = Math.max(gliderPos.y + 2.1, 2.3);
-    } else {
-      let minN = Math.min(0, gliderPos.x);
-      let maxN = Math.max(8, gliderPos.x);
-      let maxA = Math.max(3, gliderPos.y);
-      for (const pts of trailData.values()) {
-        for (const p of pts) {
-          minN = Math.min(minN, p.north);
-          maxN = Math.max(maxN, p.north);
-          maxA = Math.max(maxA, p.alt);
-        }
+  function trajectoryBounds() {
+    let minX = Math.min(0, gliderPos.x);
+    let maxX = Math.max(0, gliderPos.x);
+    let maxY = Math.max(2.2, gliderPos.y);
+    let minZ = Math.min(0, gliderPos.z);
+    let maxZ = Math.max(0, gliderPos.z);
+    for (const pts of trailData.values()) {
+      for (const p of pts) {
+        minX = Math.min(minX, p.north);
+        maxX = Math.max(maxX, p.north);
+        maxY = Math.max(maxY, p.alt);
+        minZ = Math.min(minZ, p.east);
+        maxZ = Math.max(maxZ, p.east);
       }
-      const cx = (minN + maxN) / 2;
-      const span = Math.max(maxN - minN, maxA * 1.4, 10);
-      desired.set(cx, span * 0.42 + 1.2, span * 0.72 + 3);
-      look.set(cx, Math.min(maxA * 0.35, 4), 0);
-      camera.position.copy(desired);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(look);
-      return;
     }
+    const spanX = Math.max(maxX - minX, 6);
+    const spanY = Math.max(maxY, 3);
+    const marginX = Math.max(1.5, spanX * 0.08);
+    const marginY = Math.max(1.2, spanY * 0.12);
+    return {
+      minX: minX - marginX,
+      maxX: maxX + marginX,
+      // Extra room below the ground line so the landing stays above the result card.
+      minY: -spanY * 0.42,
+      maxY: maxY + marginY,
+      minZ,
+      maxZ,
+    };
+  }
+
+  function frameSide() {
+    const b = trajectoryBounds();
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    const cz = (b.minZ + b.maxZ) / 2;
+    const halfW = (b.maxX - b.minX) / 2;
+    const halfH = (b.maxY - b.minY) / 2;
+    const vFov = THREE.MathUtils.degToRad(camera.fov);
+    const aspect = Math.max(camera.aspect, 0.5);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+    const distV = halfH / Math.tan(vFov / 2);
+    const distH = halfW / Math.tan(hFov / 2);
+    const dist = Math.max(distV, distH, 12) * 1.08 * zoom;
+    desired.set(cx, cy, Math.max(b.maxZ, cz) + dist);
+    lookTarget.set(cx, cy, cz);
+  }
+
+  function frameChase() {
+    const back = bodyX.clone();
+    back.y = THREE.MathUtils.clamp(back.y, -0.25, 0.45);
+    if (back.lengthSq() < 0.05) back.set(1, 0, 0);
+    back.normalize();
+    const dist = 5.2 * zoom;
+    desired.copy(gliderPos).addScaledVector(back, -dist);
+    desired.y = Math.max(gliderPos.y + 2.1 * Math.sqrt(zoom), 1.6);
+    lookTarget.copy(gliderPos);
+  }
+
+  function frameCamera() {
+    if (mode === 'side') frameSide();
+    else frameChase();
     if (snap) {
       camera.position.copy(desired);
-      look.copy(gliderPos);
+      look.copy(lookTarget);
       snap = false;
     } else {
-      camera.position.lerp(desired, 0.12);
-      look.lerp(gliderPos, 0.18);
+      camera.position.lerp(desired, mode === 'side' ? 0.18 : 0.12);
+      look.lerp(lookTarget, mode === 'side' ? 0.18 : 0.18);
     }
     camera.up.set(0, 1, 0);
     camera.lookAt(look);
   }
+
+  function setZoom(next: number) {
+    zoom = THREE.MathUtils.clamp(next, 0.35, 6);
+  }
+
+  const canvas = renderer.domElement;
+  canvas.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      setZoom(zoom * Math.exp(event.deltaY * 0.0011));
+    },
+    { passive: false },
+  );
+
+  let pinchDist = 0;
+  canvas.addEventListener(
+    'touchstart',
+    (event) => {
+      if (event.touches.length === 2) {
+        pinchDist = Math.hypot(
+          event.touches[0]!.clientX - event.touches[1]!.clientX,
+          event.touches[0]!.clientY - event.touches[1]!.clientY,
+        );
+      }
+    },
+    { passive: true },
+  );
+  canvas.addEventListener(
+    'touchmove',
+    (event) => {
+      if (event.touches.length !== 2 || pinchDist <= 0) return;
+      event.preventDefault();
+      const dist = Math.hypot(
+        event.touches[0]!.clientX - event.touches[1]!.clientX,
+        event.touches[0]!.clientY - event.touches[1]!.clientY,
+      );
+      setZoom(zoom * (pinchDist / dist));
+      pinchDist = dist;
+    },
+    { passive: false },
+  );
+  canvas.addEventListener('touchend', () => {
+    pinchDist = 0;
+  });
 
   function render() {
     frameCamera();
@@ -335,6 +417,10 @@ export function createScene(host: HTMLElement): SceneHandle {
       snap = true;
     },
     snapCamera() {
+      snap = true;
+    },
+    fitView() {
+      zoom = 1;
       snap = true;
     },
     render,

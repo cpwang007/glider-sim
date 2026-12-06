@@ -292,8 +292,8 @@ function combine(s: State, k1: Deriv, k2: Deriv, k3: Deriv, k4: Deriv, dt: numbe
   };
 }
 
-function initialState(ac: Aircraft, launchAngle: number, stretch: number): State {
-  const q = quatFromLaunch(launchAngle);
+function initialState(ac: Aircraft, launchAngle: number, stretch: number, bankAngle: number): State {
+  const q = quatFromLaunch(launchAngle, bankAngle);
   const dir = rotateBodyToNed(q, { x: 1, y: 0, z: 0 });
   const rubberLen = ac.rubber.naturalLength + Math.max(0, stretch);
   const anchor = { x: 0, y: 0, z: -ac.handHeight };
@@ -314,6 +314,7 @@ function initialState(ac: Aircraft, launchAngle: number, stretch: number): State
 
 function makeSample(ac: Aircraft, state: State, t: number, aero: AeroOut, rubber: boolean): Sample {
   const bx = rotateBodyToNed(state.q, { x: 1, y: 0, z: 0 });
+  const by = rotateBodyToNed(state.q, { x: 0, y: 1, z: 0 });
   const bz = rotateBodyToNed(state.q, { x: 0, y: 0, z: 1 });
   return {
     t,
@@ -333,6 +334,7 @@ function makeSample(ac: Aircraft, state: State, t: number, aero: AeroOut, rubber
     noseElev: Math.atan2(-bx.z, Math.hypot(bx.x, bx.y)),
     upright: bz.z,
     pitchRate: state.om.y,
+    bank: Math.atan2(by.z, Math.hypot(by.x, by.y)),
   };
 }
 
@@ -354,7 +356,7 @@ function finiteState(state: State): boolean {
 
 export function simulate(inputs: ControlInputs): SimResult {
   const ac = buildAircraft(inputs);
-  let state = initialState(ac, inputs.launchAngle, inputs.stretch);
+  let state = initialState(ac, inputs.launchAngle, inputs.stretch, inputs.bankAngle ?? 0);
   let rubberOn = inputs.stretch > 0.005;
   const samples: Sample[] = [];
   const aero = zerosAero();
@@ -426,7 +428,7 @@ export function simulate(inputs: ControlInputs): SimResult {
   }
 
   const end = samples[samples.length - 1]!;
-  const diagnosis = diagnose(samples, inputs.launchAngle);
+  const diagnosis = diagnose(samples, inputs.launchAngle, inputs.bankAngle ?? 0);
   return {
     samples,
     distance: Math.hypot(end.north, end.east),
@@ -463,7 +465,7 @@ export function pitchMomentAtAlpha(ac: Aircraft, alphaBody: number, speed: numbe
 /** Pose on the stretched band, before release. Used to show the glider while the sliders move. */
 export function previewLaunch(inputs: ControlInputs): Sample {
   const ac = buildAircraft(inputs);
-  const state = initialState(ac, inputs.launchAngle, inputs.stretch);
+  const state = initialState(ac, inputs.launchAngle, inputs.stretch, inputs.bankAngle ?? 0);
   const aero = zerosAero();
   return makeSample(ac, state, 0, aero, true);
 }

@@ -129,13 +129,28 @@ export function quatFromBasis(bx: Vec3, by: Vec3, bz: Vec3): Quat {
   return quatNorm([w, x, y, z]);
 }
 
-/** Fuselage aligned with a launch elevation (radians above the horizon), heading north. */
-export function quatFromLaunch(angleRad: number): Quat {
-  const c = Math.cos(angleRad);
-  const s = Math.sin(angleRad);
+/**
+ * Fuselage aimed along a launch elevation, heading north, then rolled about the nose.
+ * Positive bank lowers the right wing (the angle between the wings and the horizontal).
+ */
+export function quatFromLaunch(elevRad: number, bankRad = 0): Quat {
+  const c = Math.cos(elevRad);
+  const s = Math.sin(elevRad);
   const bx = { x: c, y: 0, z: -s };
-  const by = { x: 0, y: 1, z: 0 };
-  const bz = cross(bx, by);
+  const by0 = { x: 0, y: 1, z: 0 };
+  const bz0 = cross(bx, by0);
+  const cb = Math.cos(bankRad);
+  const sb = Math.sin(bankRad);
+  const by = {
+    x: by0.x * cb + bz0.x * sb,
+    y: by0.y * cb + bz0.y * sb,
+    z: by0.z * cb + bz0.z * sb,
+  };
+  const bz = {
+    x: bz0.x * cb - by0.x * sb,
+    y: bz0.y * cb - by0.y * sb,
+    z: bz0.z * cb - by0.z * sb,
+  };
   return quatFromBasis(bx, by, bz);
 }
 

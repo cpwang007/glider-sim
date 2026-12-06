@@ -6,7 +6,7 @@
 
 import { DEG } from './math';
 
-export type DiagnosisId = 'good' | 'loop' | 'stall' | 'porpoise' | 'dive' | 'short';
+export type DiagnosisId = 'good' | 'loop' | 'stall' | 'porpoise' | 'dive' | 'short' | 'turn' | 'spiral';
 
 export interface Sample {
   t: number;
@@ -26,6 +26,8 @@ export interface Sample {
   noseElev: number;
   upright: number;
   pitchRate: number;
+  /** Positive when the right wing is below the horizontal. */
+  bank: number;
 }
 
 export interface Diagnosis {
@@ -67,6 +69,7 @@ function smoothstepPeaks(alts: number[]): number {
 export function diagnose(
   samples: Sample[],
   launchAngle: number,
+  launchBank = 0,
 ): Diagnosis {
   if (samples.length === 0) {
     return { id: 'short', stallTime: 0, peakCount: 0, heightGain: 0, impactAngle: 0 };
@@ -114,11 +117,30 @@ export function diagnose(
   const failedClimb =
     launchAngle > 15 * DEG && heightGain < 1.2 && end.t < 2.4;
   const steepDive = impactAngle < -32 * DEG && end.t < 3.2 && heightGain < 4;
+  let maxAbsBank = 0;
+  let descentBankTime = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const s = samples[i]!;
+    maxAbsBank = Math.max(maxAbsBank, Math.abs(s.bank));
+    if (Math.abs(s.bank) > 25 * DEG && s.climbRate < -0.6) {
+      descentBankTime += s.t - samples[i - 1]!.t;
+    }
+  }
+  // A large launch bank tilts lift sideways. If the wings stay steep while
+  // the glider is already descending, the turn tightens into a spiral dive.
+  const spiral =
+    Math.abs(launchBank) >= 35 * DEG &&
+    (end.t < 3.5 || impactAngle < -20 * DEG || descentBankTime > 0.8) &&
+    maxAbsBank > 35 * DEG;
+  const turned = Math.abs(launchBank) >= 8 * DEG && maxAbsBank > 12 * DEG;
 
   let id: DiagnosisId = 'short';
   if (looped) id = 'loop';
+  else if (spiral) id = 'spiral';
   else if (porpoise) id = 'porpoise';
   else if (failedClimb || steepDive) id = 'dive';
+  else if (stallTime > 0.9 && !recovered) id = 'stall';
+  else if (turned) id = 'turn';
   else if (recovered) id = 'good';
   else if (stallTime > 0.35) id = 'stall';
 

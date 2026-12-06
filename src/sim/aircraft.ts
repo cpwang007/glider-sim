@@ -27,6 +27,8 @@ export interface ControlInputs {
   launchAngle: number;
   /** Rubber stretch beyond the unstretched length, meters. */
   stretch: number;
+  /** Roll at release, radians. Positive lowers the right wing. Defaults to 0. */
+  bankAngle?: number;
   /** Optional overrides — wire a slider to one of these later. */
   dihedral?: number;
   rudder?: number;
@@ -74,6 +76,7 @@ export const DEFAULT_INPUTS: ControlInputs = {
   decalage: 2.2 * DEG,
   launchAngle: 16 * DEG,
   stretch: 0.18,
+  bankAngle: 0,
 };
 
 const WING_SPAN = 0.27;

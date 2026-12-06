@@ -8,7 +8,7 @@ import { createScene, type CamMode, type TrailPoint } from './scene';
 const COLORS = ['#e23d2b', '#1d6fd6', '#0f9d78', '#c4840c', '#7c3aed', '#e06a2c', '#0e7490', '#be185d'];
 
 interface SliderSpec {
-  id: 'cg' | 'decalage' | 'launch' | 'stretch';
+  id: 'cg' | 'decalage' | 'launch' | 'stretch' | 'bank';
   min: number;
   max: number;
   step: number;
@@ -67,6 +67,18 @@ const SLIDERS: SliderSpec[] = [
     },
     format: (v) => `${v.toFixed(1)} cm`,
   },
+  {
+    id: 'bank',
+    min: -45,
+    max: 45,
+    step: 1,
+    unit: '°',
+    fromDefault: (i) => (i.bankAngle ?? 0) / DEG,
+    toInputs: (v, i) => {
+      i.bankAngle = v * DEG;
+    },
+    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(0)}°`,
+  },
 ];
 
 interface Flight {
@@ -108,10 +120,34 @@ app.innerHTML = `
       <div class="cam">
         <button type="button" data-cam="chase"></button>
         <button type="button" data-cam="side"></button>
+        <button type="button" id="fitView"></button>
       </div>
       <div class="result" id="result" hidden></div>
     </div>
     <aside class="panel">
+      <section class="compare">
+        <div class="compare-head">
+          <h2 data-k="tableTitle"></h2>
+          <button class="reset-exp" type="button" id="clear" data-k="clear"></button>
+        </div>
+        <p class="table-key" data-k="tableKey"></p>
+        <p class="empty" id="empty"></p>
+        <div class="table-wrap" id="tableWrap" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th data-k="colRun"></th>
+                <th data-k="colSettings"></th>
+                <th class="col-time" data-k="colTime"></th>
+                <th data-k="colDist"></th>
+                <th data-k="colHeight"></th>
+              </tr>
+            </thead>
+            <tbody id="compareBody"></tbody>
+          </table>
+        </div>
+      </section>
+      <button class="launch" type="button" id="launch"></button>
       <p class="intro" data-k="intro"></p>
       <div id="sliders"></div>
       <div class="chord" id="chord" title="">
@@ -119,16 +155,9 @@ app.innerHTML = `
         <i class="cg" id="cgMark" style="left:33%"></i>
       </div>
       <p class="hint" id="cgMm"></p>
-      <button class="launch" type="button" id="launch"></button>
       <div class="row">
         <button class="text-btn" type="button" id="resetAll"></button>
-        <button class="text-btn" type="button" id="clear"></button>
       </div>
-      <section class="legend">
-        <h2 data-k="legend"></h2>
-        <p class="empty" id="empty"></p>
-        <ul id="legend"></ul>
-      </section>
       <details>
         <summary data-k="about"></summary>
         <p data-k="aboutBody"></p>
@@ -166,14 +195,13 @@ function applyText() {
   }
   document.querySelector<HTMLButtonElement>('[data-cam="chase"]')!.textContent = t(state.lang, 'chase');
   document.querySelector<HTMLButtonElement>('[data-cam="side"]')!.textContent = t(state.lang, 'side');
+  document.querySelector('#fitView')!.textContent = t(state.lang, 'fit');
   document.querySelector('#resetAll')!.textContent = t(state.lang, 'resetAll');
-  document.querySelector('#clear')!.textContent = t(state.lang, 'clear');
-  document.querySelector('#empty')!.textContent = state.flights.length ? '' : t(state.lang, 'empty');
   scene.setLanguage(state.lang);
   paintLaunchButton();
   paintHud(currentSample());
   paintResult();
-  paintLegend();
+  paintTable();
   paintChord();
 }
 
@@ -223,7 +251,7 @@ function paintHud(sample: Sample | null) {
 }
 
 function tone(id: DiagnosisId): string {
-  if (id === 'good') return 'good';
+  if (id === 'good' || id === 'turn') return 'good';
   if (id === 'stall' || id === 'porpoise' || id === 'short') return 'warn';
   return 'bad';
 }
@@ -232,6 +260,8 @@ function hintKey(result: SimResult): Key {
   if (result.diagnosis.id === 'good' && result.diagnosis.stallTime > 0.2) return 'hintGoodMush';
   const map: Record<DiagnosisId, Key> = {
     good: 'hintGood',
+    turn: 'hintTurn',
+    spiral: 'hintSpiral',
     loop: 'hintLoop',
     stall: 'hintStall',
     porpoise: 'hintPorpoise',
@@ -239,6 +269,12 @@ function hintKey(result: SimResult): Key {
     short: 'hintShort',
   };
   return map[result.diagnosis.id];
+}
+
+function hintText(result: SimResult): string {
+  const end = result.samples[result.samples.length - 1];
+  const side = end && end.east < 0 ? t(state.lang, 'sideLeft') : t(state.lang, 'sideRight');
+  return t(state.lang, hintKey(result), { side });
 }
 
 function paintResult() {
@@ -253,34 +289,44 @@ function paintResult() {
   box.className = `result ${tone(r.diagnosis.id)}`;
   box.innerHTML = `
     <div class="stats">
+      <div class="stat-time"><span>${t(state.lang, 'time')}</span><b>${r.flightTime.toFixed(1)} s</b></div>
       <div><span>${t(state.lang, 'distance')}</span><b>${r.distance.toFixed(1)} m</b></div>
-      <div><span>${t(state.lang, 'time')}</span><b>${r.flightTime.toFixed(1)} s</b></div>
       <div><span>${t(state.lang, 'height')}</span><b>${r.maxHeight.toFixed(1)} m</b></div>
       <div><span>${t(state.lang, 'launchSpeed')}</span><b>${r.launchSpeed.toFixed(1)} m/s</b></div>
     </div>
-    <p>${t(state.lang, hintKey(r))}</p>
+    <p>${hintText(r)}</p>
   `;
 }
 
-function describe(inputs: ControlInputs): string {
+function settingsCell(inputs: ControlInputs): string {
   const cg = (inputs.cgFraction * 100).toFixed(0);
   const dec = (inputs.decalage / DEG).toFixed(1);
   const ang = (inputs.launchAngle / DEG).toFixed(0);
   const stretch = (inputs.stretch * 100).toFixed(0);
-  return `CG ${cg}% · ${dec}° · ${ang}° · ${stretch} cm`;
+  const bank = (inputs.bankAngle ?? 0) / DEG;
+  const bankText = `${bank > 0 ? '+' : ''}${bank.toFixed(0)}°`;
+  return `${cg}% · ${dec}° · ${ang}° · ${stretch} cm · ${bankText}`;
 }
 
-function paintLegend() {
-  const ul = document.querySelector('#legend')!;
+function paintTable() {
   const empty = document.querySelector<HTMLElement>('#empty')!;
+  const wrap = document.querySelector<HTMLElement>('#tableWrap')!;
+  const body = document.querySelector('#compareBody')!;
   empty.hidden = state.flights.length > 0;
   empty.textContent = state.flights.length ? '' : t(state.lang, 'empty');
-  ul.innerHTML = state.flights
-    .slice()
-    .reverse()
+  wrap.hidden = state.flights.length === 0;
+  const best = state.flights.reduce((m, f) => Math.max(m, f.result.flightTime), 0);
+  body.innerHTML = state.flights
     .map((f) => {
       const r = f.result;
-      return `<li><i class="swatch" style="background:${f.color}"></i><div><b>${f.n}</b> ${describe(f.inputs)}<br>${r.distance.toFixed(1)} m · ${r.flightTime.toFixed(1)} s · ${r.maxHeight.toFixed(1)} m</div></li>`;
+      const isBest = state.flights.length > 0 && Math.abs(r.flightTime - best) < 0.05;
+      return `<tr class="${isBest ? 'best' : ''}">
+        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}</td>
+        <td class="settings">${settingsCell(f.inputs)}</td>
+        <td class="time">${r.flightTime.toFixed(1)}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
+        <td>${r.distance.toFixed(1)}</td>
+        <td>${r.maxHeight.toFixed(1)}</td>
+      </tr>`;
     })
     .join('');
 }
@@ -426,7 +472,7 @@ function launch() {
   scene.setTrail(flight.n, flight.color, flight.points, 1);
   syncGliderMesh();
   paintLaunchButton();
-  paintLegend();
+  paintTable();
   document.querySelector<HTMLDivElement>('#result')!.hidden = true;
 }
 
@@ -436,7 +482,7 @@ function finishPlayback() {
   if (flight) scene.setTrail(flight.n, flight.color, flight.points, flight.points.length);
   paintLaunchButton();
   paintResult();
-  paintLegend();
+  paintTable();
 }
 
 let last = performance.now();
@@ -497,11 +543,14 @@ document.querySelector('#clear')!.addEventListener('click', () => {
   state.playing = false;
   scene.clearTrails();
   paintLaunchButton();
-  paintLegend();
+  paintTable();
   paintResult();
   syncGliderMesh();
   showPose(previewLaunch(inputsFromSliders()));
   scene.snapCamera();
+});
+document.querySelector('#fitView')!.addEventListener('click', () => {
+  scene.fitView();
 });
 document.querySelector('.cam')!.addEventListener('click', (event) => {
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-cam]');

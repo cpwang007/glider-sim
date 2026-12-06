@@ -49,6 +49,27 @@ describe('simulated flights', () => {
     expect(['stall', 'loop', 'porpoise']).toContain(wild.diagnosis.id);
   });
 
+  it('curves the opposite way when the launch bank changes sign', () => {
+    const right = simulate({ ...DEFAULT_INPUTS, bankAngle: 30 * DEG });
+    const left = simulate({ ...DEFAULT_INPUTS, bankAngle: -30 * DEG });
+    const level = simulate(DEFAULT_INPUTS);
+    expect(right.sane && left.sane).toBe(true);
+    expect(right.samples[right.samples.length - 1]!.east).toBeGreaterThan(
+      left.samples[left.samples.length - 1]!.east + 20,
+    );
+    expect(right.diagnosis.id).toBe('turn');
+    expect(left.diagnosis.id).toBe('turn');
+    expect(level.diagnosis.id).toBe('good');
+    expect(right.samples[0]!.bank).toBeGreaterThan(25 * DEG);
+    expect(right.samples[0]!.bank).toBeLessThan(30 * DEG);
+  });
+
+  it('treats a steep launch bank as a spiral dive', () => {
+    const steep = simulate({ ...DEFAULT_INPUTS, bankAngle: 45 * DEG });
+    expect(steep.diagnosis.id).toBe('spiral');
+    expect(steep.flightTime).toBeLessThan(simulate(DEFAULT_INPUTS).flightTime);
+  });
+
   it('penalizes an aft center of gravity and a very steep launch', () => {
     const aft = simulate({ ...DEFAULT_INPUTS, cgFraction: 0.55 });
     const steep = simulate({ ...DEFAULT_INPUTS, launchAngle: 55 * DEG });
