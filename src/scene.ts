@@ -1,0 +1,360 @@
+import * as THREE from 'three';
+import type { Lang } from './i18n';
+import { t } from './i18n';
+import type { Quat } from './sim/math';
+
+export type CamMode = 'chase' | 'side';
+
+export interface TrailPoint {
+  north: number;
+  east: number;
+  alt: number;
+}
+
+export interface SceneHandle {
+  resize: () => void;
+  setLanguage: (lang: Lang) => void;
+  rebuildGlider: (spec: GliderSpec) => void;
+  setPose: (north: number, east: number, alt: number, quat: Quat) => void;
+  setTrail: (id: number, color: string, points: TrailPoint[], count: number) => void;
+  clearTrails: () => void;
+  setCamera: (mode: CamMode) => void;
+  snapCamera: () => void;
+  render: () => void;
+  dispose: () => void;
+}
+
+export interface GliderSpec {
+  span: number;
+  chord: number;
+  cgFraction: number;
+  decalage: number;
+  tailX: number;
+  tailSpan: number;
+  tailChord: number;
+}
+
+const MAX_PTS = 1200;
+
+function nedToThree(north: number, east: number, down: number): THREE.Vector3 {
+  return new THREE.Vector3(north, -down, east);
+}
+
+function makeLabel(text: string, color: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const g = canvas.getContext('2d');
+  if (!g) return new THREE.Sprite();
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = 'rgba(255,253,248,0.92)';
+  g.beginPath();
+  g.roundRect(8, 16, 240, 64, 16);
+  g.fill();
+  g.fillStyle = color;
+  g.font = '700 40px "Segoe UI", "PingFang SC", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 128, 48);
+  const tex = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sprite.scale.set(0.85, 0.32, 1);
+  return sprite;
+}
+
+export function createScene(host: HTMLElement): SceneHandle {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0xb7def4, 1);
+  host.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xd4ecf8, 28, 80);
+
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.05, 250);
+  camera.position.set(-2.2, 2.2, 3.2);
+
+  scene.add(new THREE.HemisphereLight(0xf4fbff, 0x8fa86a, 1.05));
+  const sun = new THREE.DirectionalLight(0xfff4df, 1.15);
+  sun.position.set(-8, 14, 6);
+  scene.add(sun);
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(80, 80),
+    new THREE.MeshLambertMaterial({ color: 0xd7e7c4 }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.01;
+  scene.add(ground);
+
+  const grid = new THREE.GridHelper(60, 60, 0x7d9a68, 0xc5d7b0);
+  grid.position.y = 0.001;
+  scene.add(grid);
+
+  for (let m = 5; m <= 40; m += 5) {
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.03, 0.7, 8),
+      new THREE.MeshLambertMaterial({ color: 0x3f6b4e }),
+    );
+    pole.position.set(m, 0.35, 0);
+    scene.add(pole);
+    const label = makeLabel(`${m} m`, '#1c4334');
+    label.position.set(m, 0.82, 0.45);
+    scene.add(label);
+  }
+
+  const stand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.035, 0.55, 10),
+    new THREE.MeshLambertMaterial({ color: 0xd86b2f }),
+  );
+  stand.position.set(0, 0.28, 0);
+  scene.add(stand);
+  let launchLabel = makeLabel(t('zh', 'you'), '#9a3412');
+  launchLabel.position.set(-0.15, 0.78, 0.7);
+  scene.add(launchLabel);
+
+  const glider = new THREE.Group();
+  scene.add(glider);
+
+  const trails = new Map<number, { air: THREE.Mesh; ground: THREE.Mesh }>();
+  const trailData = new Map<number, TrailPoint[]>();
+
+  let mode: CamMode = 'chase';
+  let snap = true;
+  const look = new THREE.Vector3(0, 1.2, 0);
+  const desired = new THREE.Vector3();
+  const bodyX = new THREE.Vector3();
+  const bodyY = new THREE.Vector3();
+  const bodyZ = new THREE.Vector3();
+  const gliderPos = new THREE.Vector3(0, 1.4, 0);
+
+  function resize() {
+    const w = host.clientWidth || 640;
+    const h = host.clientHeight || 480;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / Math.max(h, 1);
+    camera.updateProjectionMatrix();
+  }
+
+  function rebuildGlider(spec: GliderSpec) {
+    glider.clear();
+    const wood = new THREE.MeshLambertMaterial({ color: 0xe3c48a });
+    const woodDark = new THREE.MeshLambertMaterial({ color: 0xc49a62 });
+    const finMat = new THREE.MeshLambertMaterial({ color: 0xd4533c });
+    const tipMat = new THREE.MeshLambertMaterial({ color: 0x2a6fdb });
+    const thick = 0.007;
+    const wingX = (spec.cgFraction - 0.5) * spec.chord;
+
+    const right = new THREE.Group();
+    right.rotation.x = -7 * (Math.PI / 180);
+    const rightWing = new THREE.Mesh(new THREE.BoxGeometry(spec.chord, thick, spec.span / 2), wood);
+    rightWing.position.set(wingX, 0, spec.span / 4);
+    right.add(rightWing);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(spec.chord * 0.35, thick * 1.4, 0.012), tipMat);
+    tip.position.set(wingX + spec.chord * 0.15, 0, spec.span / 2 - 0.008);
+    right.add(tip);
+    right.rotation.z = spec.decalage;
+
+    const left = new THREE.Group();
+    left.rotation.x = 7 * (Math.PI / 180);
+    const leftWing = new THREE.Mesh(new THREE.BoxGeometry(spec.chord, thick, spec.span / 2), wood);
+    leftWing.position.set(wingX, 0, -spec.span / 4);
+    left.add(leftWing);
+    left.rotation.z = spec.decalage;
+
+    const noseX = spec.cgFraction * spec.chord + 0.02;
+    const tailEnd = spec.tailX - spec.tailChord * 0.4;
+    const fuseLen = noseX - tailEnd;
+    const fuse = new THREE.Mesh(new THREE.BoxGeometry(fuseLen, 0.01, 0.012), woodDark);
+    fuse.position.set((noseX + tailEnd) / 2, 0, 0);
+
+    const hStab = new THREE.Mesh(
+      new THREE.BoxGeometry(spec.tailChord, thick * 0.8, spec.tailSpan),
+      wood,
+    );
+    hStab.position.set(spec.tailX, 0, 0);
+    const vStab = new THREE.Mesh(new THREE.BoxGeometry(spec.tailChord * 0.85, 0.055, thick), finMat);
+    vStab.position.set(spec.tailX, 0.03, 0);
+
+    glider.add(fuse, left, right, hStab, vStab);
+  }
+
+  function setPose(north: number, east: number, alt: number, quat: Quat) {
+    const bx = rotate(quat, 1, 0, 0);
+    const by = rotate(quat, 0, 1, 0);
+    const bz = rotate(quat, 0, 0, 1);
+    bodyX.copy(nedToThree(bx.x, bx.y, bx.z));
+    bodyY.copy(nedToThree(by.x, by.y, by.z));
+    const down = nedToThree(bz.x, bz.y, bz.z);
+    bodyZ.copy(down).multiplyScalar(-1);
+    gliderPos.copy(nedToThree(north, east, -alt));
+    const basis = new THREE.Matrix4().makeBasis(bodyX, bodyZ, bodyY);
+    glider.matrix.copy(basis);
+    glider.matrix.setPosition(gliderPos);
+    glider.matrixAutoUpdate = false;
+  }
+
+  function ribbon(points: TrailPoint[], count: number, style: 'air' | 'ground'): THREE.BufferGeometry {
+    const n = Math.min(count, points.length, MAX_PTS);
+    const positions = new Float32Array(Math.max(n, 2) * 6);
+    const indices: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = points[i]!;
+      const prev = points[Math.max(0, i - 1)]!;
+      const next = points[Math.min(n - 1, i + 1)]!;
+      let dx = next.north - prev.north;
+      let dz = next.east - prev.east;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len;
+      dz /= len;
+      const half = style === 'ground' ? 0.09 : 0;
+      const lift = style === 'ground' ? 0.03 : Math.max(p.alt, 0.05);
+      const top = style === 'ground' ? lift : lift + 0.09;
+      positions[i * 6] = p.north - dz * half;
+      positions[i * 6 + 1] = lift;
+      positions[i * 6 + 2] = p.east + dx * half;
+      positions[i * 6 + 3] = p.north + dz * half;
+      positions[i * 6 + 4] = top;
+      positions[i * 6 + 5] = p.east - dx * half;
+      if (i + 1 < n) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setIndex(indices);
+    return geom;
+  }
+
+  function setTrail(id: number, color: string, points: TrailPoint[], count: number) {
+    let pair = trails.get(id);
+    if (!pair) {
+      const mat = () =>
+        new THREE.MeshBasicMaterial({
+          color,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          transparent: true,
+          opacity: 0.92,
+        });
+      const air = new THREE.Mesh(new THREE.BufferGeometry(), mat());
+      const ground = new THREE.Mesh(new THREE.BufferGeometry(), mat());
+      air.frustumCulled = false;
+      ground.frustumCulled = false;
+      scene.add(air, ground);
+      pair = { air, ground };
+      trails.set(id, pair);
+    }
+    const n = Math.min(count, points.length);
+    pair.air.visible = n >= 2;
+    pair.ground.visible = n >= 2;
+    if (n < 2) return;
+    pair.air.geometry.dispose();
+    pair.ground.geometry.dispose();
+    pair.air.geometry = ribbon(points, n, 'air');
+    pair.ground.geometry = ribbon(points, n, 'ground');
+    trailData.set(id, points.slice(0, n));
+  }
+
+  function clearTrails() {
+    for (const pair of trails.values()) {
+      for (const mesh of [pair.air, pair.ground]) {
+        scene.remove(mesh);
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+      }
+    }
+    trails.clear();
+    trailData.clear();
+  }
+
+  function frameCamera() {
+    if (mode === 'chase') {
+      const back = bodyX.clone();
+      back.y = THREE.MathUtils.clamp(back.y, -0.25, 0.45);
+      if (back.lengthSq() < 0.05) back.set(1, 0, 0);
+      back.normalize();
+      desired.copy(gliderPos).addScaledVector(back, -5.2);
+      desired.y = Math.max(gliderPos.y + 2.1, 2.3);
+    } else {
+      let minN = Math.min(0, gliderPos.x);
+      let maxN = Math.max(8, gliderPos.x);
+      let maxA = Math.max(3, gliderPos.y);
+      for (const pts of trailData.values()) {
+        for (const p of pts) {
+          minN = Math.min(minN, p.north);
+          maxN = Math.max(maxN, p.north);
+          maxA = Math.max(maxA, p.alt);
+        }
+      }
+      const cx = (minN + maxN) / 2;
+      const span = Math.max(maxN - minN, maxA * 1.4, 10);
+      desired.set(cx, span * 0.42 + 1.2, span * 0.72 + 3);
+      look.set(cx, Math.min(maxA * 0.35, 4), 0);
+      camera.position.copy(desired);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(look);
+      return;
+    }
+    if (snap) {
+      camera.position.copy(desired);
+      look.copy(gliderPos);
+      snap = false;
+    } else {
+      camera.position.lerp(desired, 0.12);
+      look.lerp(gliderPos, 0.18);
+    }
+    camera.up.set(0, 1, 0);
+    camera.lookAt(look);
+  }
+
+  function render() {
+    frameCamera();
+    renderer.render(scene, camera);
+  }
+
+  resize();
+
+  return {
+    resize,
+    setLanguage(lang) {
+      scene.remove(launchLabel);
+      launchLabel.material.map?.dispose();
+      launchLabel.material.dispose();
+      launchLabel = makeLabel(t(lang, 'you'), '#9a3412');
+      launchLabel.position.set(-0.15, 0.78, 0.7);
+      scene.add(launchLabel);
+    },
+    rebuildGlider,
+    setPose,
+    setTrail,
+    clearTrails,
+    setCamera(next) {
+      mode = next;
+      snap = true;
+    },
+    snapCamera() {
+      snap = true;
+    },
+    render,
+    dispose() {
+      clearTrails();
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
+  };
+}
+
+function rotate(q: Quat, x: number, y: number, z: number): { x: number; y: number; z: number } {
+  const [w, qx, qy, qz] = q;
+  const ix = w * x + qy * z - qz * y;
+  const iy = w * y + qz * x - qx * z;
+  const iz = w * z + qx * y - qy * x;
+  const iw = -qx * x - qy * y - qz * z;
+  return {
+    x: ix * w + iw * -qx + iy * -qz - iz * -qy,
+    y: iy * w + iw * -qy + iz * -qx - ix * -qz,
+    z: iz * w + iw * -qz + ix * -qy - iy * -qx,
+  };
+}
