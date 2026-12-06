@@ -6,7 +6,16 @@
 
 import { DEG } from './math';
 
-export type DiagnosisId = 'good' | 'loop' | 'stall' | 'porpoise' | 'dive' | 'short' | 'turn' | 'spiral';
+export type DiagnosisId =
+  | 'good'
+  | 'loop'
+  | 'longLoop'
+  | 'stall'
+  | 'porpoise'
+  | 'dive'
+  | 'short'
+  | 'turn'
+  | 'spiral';
 
 export interface Sample {
   t: number;
@@ -36,6 +45,8 @@ export interface Diagnosis {
   peakCount: number;
   heightGain: number;
   impactAngle: number;
+  /** How many times the glider went inverted. A long flight can still succeed. */
+  loopCount: number;
 }
 
 function smoothstepPeaks(alts: number[]): number {
@@ -72,7 +83,7 @@ export function diagnose(
   launchBank = 0,
 ): Diagnosis {
   if (samples.length === 0) {
-    return { id: 'short', stallTime: 0, peakCount: 0, heightGain: 0, impactAngle: 0 };
+    return { id: 'short', stallTime: 0, peakCount: 0, heightGain: 0, impactAngle: 0, loopCount: 0 };
   }
   const startAlt = samples[0]!.altitude;
   let stallTime = 0;
@@ -105,7 +116,14 @@ export function diagnose(
   const peakCount = smoothstepPeaks(coarse);
 
   const distance = Math.hypot(end.north, end.east);
-  const looped = minUpright < -0.02 || maxNose > 100 * DEG;
+  let loopCount = 0;
+  let inverted = false;
+  for (const s of samples) {
+    const now = s.upright < -0.02 || s.noseElev > 100 * DEG;
+    if (now && !inverted) loopCount += 1;
+    inverted = now;
+  }
+  const looped = loopCount > 0;
   const porpoise = peakCount >= 3 && stallTime > 0.2;
   const recovered =
     impactAngle > -22 * DEG &&
@@ -134,9 +152,14 @@ export function diagnose(
     maxAbsBank > 35 * DEG;
   const turned = Math.abs(launchBank) >= 8 * DEG && maxAbsBank > 12 * DEG;
 
+  // A long flight is a success even if the zoom looped or mushed once.
+  // Only a short flight, or one that arrives in a steep dive, stays a failure.
+  const longFlight = end.t >= 8 && impactAngle > -28 * DEG;
   let id: DiagnosisId = 'short';
-  if (looped) id = 'loop';
-  else if (spiral) id = 'spiral';
+  if (looped && longFlight) id = 'longLoop';
+  else if (looped) id = 'loop';
+  else if (spiral && !longFlight) id = 'spiral';
+  else if (longFlight) id = turned ? 'turn' : 'good';
   else if (porpoise) id = 'porpoise';
   else if (failedClimb || steepDive) id = 'dive';
   else if (stallTime > 0.9 && !recovered) id = 'stall';
@@ -144,5 +167,5 @@ export function diagnose(
   else if (recovered) id = 'good';
   else if (stallTime > 0.35) id = 'stall';
 
-  return { id, stallTime, peakCount, heightGain, impactAngle };
+  return { id, stallTime, peakCount, heightGain, impactAngle, loopCount };
 }

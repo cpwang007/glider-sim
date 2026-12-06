@@ -80,7 +80,7 @@ The glider is a rigid body in three dimensions. The integrator is fixed-step cla
 
 - **NED world:** x north (downrange), y east, z down. Altitude is −z. Gravity is +9.80665 m/s² on the down axis.
 - **Body:** x forward out the nose, y out the right wing, z down. Quaternion attitude maps body vectors into NED. Body rates are p (roll right), q (pitch nose-up), r (yaw nose-right).
-- Air is still. Density ρ = 1.225 kg/m³. Kinematic viscosity ν = 1.51×10⁻⁵ m²/s, so a 6 m/s glide on the 5.8 cm chord is about Re 23,000, and a 16 m/s launch is about Re 60,000.
+- Air is still. Density ρ = 1.225 kg/m³. Kinematic viscosity ν = 1.51×10⁻⁵ m²/s, so a 4 m/s glide on the 5.8 cm chord is about Re 15,000, and a 13 m/s launch is about Re 50,000.
 
 Translation is integrated in NED. Rotation uses Euler’s equation with a diagonal inertia tensor, I α = M − ω × (I ω).
 
@@ -96,9 +96,10 @@ A rectangular balsa/foam catapult glider, not a contest indoor duration model (t
 | Horizontal tail | area 35 cm², span 11 cm, chord 3.2 cm, 16 cm behind the wing aerodynamic center |
 | Vertical tail | area 15 cm², 1.2 cm above the centerline |
 | Neutral point | about 54% chord at the default geometry (see below) |
-| Default CG | 33% chord, so the static margin is about 21% of the chord |
-| Dihedral | 7°, fixed |
-| Rudder | 0.45° of trailing-edge right, fixed, so the glide turns and the path is visible in 3D |
+| Default CG | 31% chord, so the static margin is about 23% of the chord |
+| Dihedral | 7° |
+| Rudder | 0.45° of trailing-edge right, so the glide turns and the path is visible in 3D |
+| Default launch | 20° elevation, 17 cm of stretch, wings level, 9 m gym ceiling |
 | Hook | 25 mm ahead of the CG, on the centerline (no vertical offset, so the band itself does not pitch the nose) |
 | Hand | the anchor is 1.55 m above the ground |
 
@@ -120,9 +121,9 @@ with a two-dimensional slope a_0 = 4.5 /rad on the wing (4.2 on the tail, 3.6 on
 
 C_L = C_L0 + a(Re) α
 
-The wing’s C_L0 is 0.03 (a nearly flat plate with a little camber). Stall begins near +13° and −8°. Over the next 0.28 rad the curve blends, with a smoothstep, into a separated shape C_L ≈ 1.05 sin(2α). The blend is deliberately gradual: a thin low-Re section mushes more than it snaps, and a hard break made the zoom pitch the nose through the ground before a glide could start.
+The wing’s C_L0 is 0.20 (a cambered section, not a flat plate). Stall begins near +13° and −8°. Over the next 0.28 rad the curve blends, with a smoothstep, into a separated shape C_L ≈ 1.05 sin(2α). The blend is deliberately gradual: a thin low-Re section mushes more than it snaps.
 
-Profile drag is C_d0 = C_d,base + C_Re / √Re (wing 0.011 + 1.8/√Re). Induced drag is C_L² / (π AR e) with Oswald efficiency 0.80 on the wing. Separation adds a stall bump. A fuselage term uses an equivalent flat-plate area of 1.6 cm², opposed to the full velocity.
+Profile drag is C_d0 = C_d,base + C_Re / √Re (wing 0.012 + 0.9/√Re, tail 0.007 + 0.55/√Re, fin 0.008 + 0.6/√Re). Induced drag is C_L² / (π AR e) with Oswald efficiency 0.88 on the wing. Separation adds a stall bump. A fuselage term uses an equivalent flat-plate area of 0.6 cm², opposed to the full velocity. With the default trim the settled glide is about 4.1 m/s and the sink rate is about 0.5 m/s.
 
 In body axes, with α the angle of the local airflow in the x–z plane,
 
@@ -152,21 +153,23 @@ Tail height moves the horizontal stabilizer and the fin together on the body z a
 
 ### Rubber launch
 
-The band is an incompressible neo-Hookean strip, without hysteresis:
+The band is an incompressible neo-Hookean strip:
 
 λ = L / L_0,  F = μ (λ − λ⁻²) for L > L_0, else 0
 
-L_0 = 11 cm and μ = 3.15 N. Stored energy from the resting length out to a stretch s is
+L_0 = 11 cm and μ = 5.1 N. Stored energy from the resting length out to a stretch s is
 
 E = μ L_0 (λ²/2 + 1/λ − 3/2)
 
-A unit test checks that this matches a numerical integral of F. The default 18 cm stretch stores a little over 1 J and, after aerodynamic drag during the stroke, leaves the 6.5 g glider at about **16 m/s**. Longer stretches in the slider reach the low-to-mid 20s of m/s; the longest stretches go faster than that and usually stall or loop, which is the point of the slider.
+A unit test checks that this matches a numerical integral of F. A real launch does not deliver that ideal energy. The force applied to the glider is multiplied by 0.58 (hysteresis: the band gives back less than it stored), and during the stroke that force is divided by the glider mass plus 1.8 g of band and launcher. The slider stops at 26 cm of stretch. The default 17 cm releases at about **13 m/s**. The longest pull is about 18–19 m/s, not the 30 m/s a lossless 40 cm pull used to produce.
 
 The glider starts at rest, nose aimed at the anchor along the launch angle, pulled back by L_0 + stretch. The force is applied at the hook until the hook-to-anchor distance falls to L_0. The band does not reattach. The anchor stays fixed 1.55 m above the origin.
 
 ### What a sensible flight does
 
-With the defaults the band releases near 16 m/s at 16° above the horizon. The nose climbs (flight-path angle into the 30s of degrees), the glider slows to a few metres per second near 7 m high, the wing stalls for a fraction of a second at the top, and then the path shallows into a glide near 7 m/s and about −15°, covering roughly 20 m in a bit over 4 s. The hint calls that out as a good flight that mushed at the top. Less wing angle, or a slightly flatter launch, shortens that mush. Too little wing angle, or a CG that is far forward, never builds the climb and is labeled a dive. Too much wing angle, a CG near 55% chord, or a launch around 60–70° stalls hard or loops.
+With the defaults (20°, 17 cm, level wings, 9 m ceiling) the band releases near 13 m/s. The glider climbs to about 7.4 m, settles into a glide near 4.1 m/s with a sink rate near 0.5 m/s, and stays up about **11 s**. That is a decent flight, not the best one: the launch search, keeping the same airplane and the same 9 m ceiling, finds about 15° and 19 cm with the wings level, stays under the ceiling, and flies about **17 s**. Pulling all the way to 26 cm is faster (about 18 m/s) and outdoors can reach about 12 m, but it usually loops or taps the ceiling and the glide gets worse, so the search does not sit on the longest stretch.
+
+A flight that lasts and also loops is labeled a long flight that looped, not a failure. A short loop still is. The integrator runs until the glider lands, or until 120 s, and a flight that is still up at 120 s is marked “still airborne”. A gym ceiling (none / 7 / 9 / 12 m, default 9 m) is a plane the glider bounces off, losing speed; the walls of the gym do the same. Both are counted on the result card. Outdoors there is no ceiling and no walls.
 
 Mechanical energy (kinetic plus gravitational, rotation omitted because it is tiny) does not increase after the band goes slack. A unit test checks that, which catches a sign error in lift or drag.
 
@@ -176,19 +179,19 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 
 ## Assumptions and limits
 
-- No wind, no ground effect, no aeroelastic twist, no rubber hysteresis.
+- No wind, no ground effect, no aeroelastic twist. Rubber losses are a constant efficiency and an added launch mass, not a full hysteresis loop.
 - Rectangular wing and tail. One aerodynamic center per surface, not a vortex lattice.
 - The stall curve and C_m,q are shaped so a classroom launch can transition; they are low-Re-plausible, not a fit to one particular airfoil test.
 - Lateral dynamics are a real fin plus two stability derivatives (dihedral and roll damping), not a full strip theory of the wing.
 - The drawn glider is to scale in planform. Wing thickness is exaggerated slightly so the attitude reads on a screen. The wing panels show the 7° dihedral and the decalage.
-- A flight that is still airborne at 18 s is stopped so the page stays responsive.
+- A flight still airborne at 120 s is stopped and labeled as such, so a very light trim cannot run forever.
 
 ## 给老师和同学
 
 默认是中文。右上角可以换成英文。
 
-旋钮分成两组。飞机参数：重心、机翼相对尾翼的角度、尾翼高度差（正值表示尾翼比机翼高）、方向舵偏角（正值向右拐）、上反角。发射参数：仰角、皮筋拉伸、发射倾斜角（正值表示右机翼较低）。自动优化发射会固定飞机参数，在发射旋钮的范围内搜索，让滞空时间尽量长，然后自动飞一次，并在表里标成「优化」。对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。重置会清掉表和轨迹；恢复默认旋钮只把旋钮拨回去。侧面镜头会把整段轨迹收进画面，滚轮或双指可以缩放，适合画面会回到全貌。
+旋钮分成两组。飞机参数：重心、机翼相对尾翼的角度、尾翼高度差（正值表示尾翼比机翼高）、方向舵偏角（正值向右拐）、上反角。发射参数：天花板（无 / 7 m / 9 m / 12 m，默认 9 m 体育馆）、仰角、皮筋拉伸（最长 26 cm）、发射倾斜角（正值表示右机翼较低）。自动优化发射会固定飞机参数，在这个范围内搜索滞空时间，撞到天花板或墙会扣分，所以它不会一味拉最长。搜完会用一句话说明它为什么停在这个拉伸，然后自动飞一次，并在表里标成「优化」。对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。重置会清掉表和轨迹；恢复默认旋钮只把旋钮拨回去。侧面镜头会把整段轨迹收进画面，滚轮或双指可以缩放，适合画面会回到全貌。
 
-飞得好的时候，它会爬升、在最高点附近改平，然后滑翔。重心太后或机翼角度太大，容易失速、上下晃，甚至翻跟头。重心太前或机翼角度太小，会一头扎下去。皮筋拉得越长，出手越快，大约从每秒十几米到二十多米。
+默认大约飞 11 秒，最高大约 7 米，滑翔速度大约 4 米/秒，下沉大约 0.5 米/秒。调好发射可以到大约 17 秒，并且不撞 9 米的天花板。飞得久但翻了一个跟头，不算失败。重心太后或机翼角度太大，容易失速、上下晃，甚至翻跟头。重心太前或机翼角度太小，会很快掉下去。皮筋拉得越长，出手越快，大约从每秒十米出头到不到二十米。
 
 升力和阻力用「克力」（gf）标出来，是为了跟飞机自己的重量（6.5 克）比较：滑翔时升力大约等于重量，发射时升力比重量大好几倍，所以飞机会拐弯向上。

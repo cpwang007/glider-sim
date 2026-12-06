@@ -41,7 +41,7 @@ import {
   type Vec3,
   v,
 } from './math';
-import { rubberForce } from './rubber';
+import { LAUNCHER_ADDED_MASS, RUBBER_EFFICIENCY, rubberForce } from './rubber';
 
 export interface SimResult {
   samples: Sample[];
@@ -53,6 +53,9 @@ export interface SimResult {
   sane: boolean;
   inputs: ControlInputs;
   aircraft: Aircraft;
+  ceilingHits: number;
+  wallHits: number;
+  stillAirborne: boolean;
 }
 
 interface State {
@@ -80,8 +83,11 @@ interface AeroOut {
 }
 
 const DT = 0.001;
-const MAX_TIME = 18;
+/** Safety stop only. Flights run until they land. */
+export const MAX_TIME = 120;
 const SAMPLE_DT = 0.02;
+export const GYM_LENGTH = 42;
+export const GYM_HALF_WIDTH = 18;
 
 function zerosAero(): AeroOut {
   return {
@@ -196,7 +202,7 @@ function rubberAccel(
   const delta = { x: anchor.x - hook.x, y: anchor.y - hook.y, z: anchor.z - hook.z };
   const length = mag(delta);
   if (!(length > ac.rubber.naturalLength)) return { engaged: false, length };
-  const fMag = rubberForce(length, ac.rubber);
+  const fMag = rubberForce(length, ac.rubber) * RUBBER_EFFICIENCY;
   const fNed = scale(delta, fMag / length);
   const fBody = rotateNedToBody(state.q, fNed);
   const moment = cross({ x: ac.hook.x, y: 0, z: ac.hook.z }, fBody);
@@ -238,9 +244,10 @@ function evaluate(ac: Aircraft, state: State, rubberOn: boolean, aero: AeroOut, 
     rubberM.z = 0;
   }
   const fBodyNed = rotateBodyToNed(state.q, aero.force);
-  const ax = (fBodyNed.x + rubberF.x) / ac.mass;
-  const ay = (fBodyNed.y + rubberF.y) / ac.mass;
-  const az = (fBodyNed.z + rubberF.z) / ac.mass + ac.gravity;
+  const launchMass = ac.mass + (rubberOn ? LAUNCHER_ADDED_MASS : 0);
+  const ax = fBodyNed.x / ac.mass + rubberF.x / launchMass;
+  const ay = fBodyNed.y / ac.mass + rubberF.y / launchMass;
+  const az = fBodyNed.z / ac.mass + rubberF.z / launchMass + ac.gravity;
   const moment = {
     x: aero.moment.x + rubberM.x,
     y: aero.moment.y + rubberM.y,
@@ -374,6 +381,11 @@ export function simulate(inputs: ControlInputs): SimResult {
   let sane = true;
   let t = 0;
   let nextSample = 0;
+  let ceilingHits = 0;
+  let wallHits = 0;
+  let ceilingContact = false;
+  let wallContact = false;
+  const ceiling = inputs.ceilingM && inputs.ceilingM > 0 ? inputs.ceilingM : 0;
 
   const record = (rubber: boolean) => {
     // Refresh HUD quantities at the sample instant.
@@ -412,7 +424,55 @@ export function simulate(inputs: ControlInputs): SimResult {
       }
     }
 
-    const alt = -state.pos.z;
+    let alt = -state.pos.z;
+    if (ceiling && alt > ceiling) {
+      state.pos.z = -ceiling;
+      if (state.vel.z < 0) {
+        state.vel.z = Math.abs(state.vel.z) * 0.35;
+        state.vel.x *= 0.62;
+        state.vel.y *= 0.62;
+      }
+      if (!ceilingContact) ceilingHits += 1;
+      ceilingContact = true;
+      alt = ceiling;
+    } else if (!ceiling || alt < ceiling - 0.2) {
+      ceilingContact = false;
+    }
+    if (ceiling) {
+      let struck = false;
+      if (state.pos.y > GYM_HALF_WIDTH) {
+        state.pos.y = GYM_HALF_WIDTH;
+        if (state.vel.y > 0) state.vel.y = -state.vel.y * 0.25;
+        struck = true;
+      } else if (state.pos.y < -GYM_HALF_WIDTH) {
+        state.pos.y = -GYM_HALF_WIDTH;
+        if (state.vel.y < 0) state.vel.y = -state.vel.y * 0.25;
+        struck = true;
+      }
+      if (state.pos.x > GYM_LENGTH) {
+        state.pos.x = GYM_LENGTH;
+        if (state.vel.x > 0) state.vel.x = -state.vel.x * 0.25;
+        struck = true;
+      } else if (state.pos.x < -2) {
+        state.pos.x = -2;
+        if (state.vel.x < 0) state.vel.x = -state.vel.x * 0.25;
+        struck = true;
+      }
+      if (struck) {
+        if (!wallContact) {
+          wallHits += 1;
+          state.vel.x *= 0.7;
+          state.vel.y *= 0.7;
+        }
+        wallContact = true;
+      } else if (
+        Math.abs(state.pos.y) < GYM_HALF_WIDTH - 0.15 &&
+        state.pos.x < GYM_LENGTH - 0.15 &&
+        state.pos.x > -1.85
+      ) {
+        wallContact = false;
+      }
+    }
     if (alt > maxHeight) maxHeight = alt;
     if (alt <= 0.03 && state.vel.z > 0 && t > 0.05) {
       record(false);
@@ -441,7 +501,10 @@ export function simulate(inputs: ControlInputs): SimResult {
     sane,
     inputs,
     aircraft: ac,
-  };
+    ceilingHits,
+    wallHits,
+    stillAirborne: t >= MAX_TIME - 1e-6 && end.altitude > 0.2,
+};
 }
 
 /**

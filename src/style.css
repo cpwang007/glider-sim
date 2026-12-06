@@ -156,6 +156,7 @@ h1 {
 .result.bad { border-left-color: var(--bad); }
 
 .result p { margin: 6px 0 0; line-height: 1.45; }
+.result .flag { font-weight: 650; }
 
 .stats {
   display: flex;
@@ -197,6 +198,24 @@ h1 {
   cursor: pointer;
 }
 .opt-btn:disabled { opacity: 0.55; cursor: progress; }
+
+.ceiling {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0 10px;
+  font-size: 14px;
+}
+.ceiling select {
+  font: inherit;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #c9c2b4);
+  background: #fff;
+}
+.opt-why { margin: 4px 0 0; color: var(--ink, #243); line-height: 1.4; }
 .opt-bar { height: 8px; margin-top: 8px; background: #efe6d4; border-radius: 99px; overflow: hidden; }
 .opt-bar i { display: block; height: 100%; width: 0; background: #b45309; }
 #optText { margin: 6px 0 0; font-size: 0.78rem; color: var(--muted); line-height: 1.35; }

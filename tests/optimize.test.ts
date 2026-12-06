@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_INPUTS, buildAircraft, wakeFactor } from '../src/sim/aircraft';
 import { DEG } from '../src/sim/math';
-import { LAUNCH_BOX, optimizeLaunch, type SearchPlan } from '../src/sim/optimize';
+import { LAUNCH_BOX, describeOptimum, optimizeLaunch, scoreFlight, type SearchPlan } from '../src/sim/optimize';
 import { pitchMomentAtAlpha, simulate } from '../src/sim/simulate';
 
 const SMALL_PLAN: SearchPlan = {
@@ -54,11 +54,16 @@ describe('launch optimizer', () => {
     expect(found.inputs.launchAngle).toBeGreaterThanOrEqual(LAUNCH_BOX.launchAngle[0] - 1e-9);
     expect(found.inputs.launchAngle).toBeLessThanOrEqual(LAUNCH_BOX.launchAngle[1] + 1e-9);
     expect(found.inputs.stretch).toBeGreaterThanOrEqual(LAUNCH_BOX.stretch[0] - 1e-9);
-    expect(found.inputs.stretch).toBeLessThanOrEqual(LAUNCH_BOX.stretch[1] + 1e-9);
+    expect(found.inputs.stretch).toBeLessThanOrEqual(0.26 + 1e-9);
+    expect(LAUNCH_BOX.stretch[1]).toBeCloseTo(0.26);
     expect(found.inputs.cgFraction).toBe(DEFAULT_INPUTS.cgFraction);
     expect(found.inputs.decalage).toBe(DEFAULT_INPUTS.decalage);
     expect(found.inputs.dihedral).toBe(DEFAULT_INPUTS.dihedral);
     const again = simulate(found.inputs);
     expect(again.flightTime).toBeCloseTo(found.flightTime, 1);
+    const note = describeOptimum(found.inputs, again);
+    expect(note.eased).toBe(found.inputs.stretch < 0.26 * 0.9);
+    const struck = simulate({ ...DEFAULT_INPUTS, stretch: 0.26, launchAngle: 55 * DEG });
+    if (struck.ceilingHits > 0) expect(scoreFlight(struck)).toBeLessThan(struck.flightTime);
   });
 });

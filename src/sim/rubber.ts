@@ -11,10 +11,10 @@
  *
  *   E = μ L0 (λ²/2 + 1/λ − 3/2)
  *
- * μ is chosen so a typical classroom stretch stores about 1–2 J and the
- * simulated exit speed of the default glider lands near 15–25 m/s.
- * The band pulls at a nose hook and goes slack permanently once L ≤ L0
- * (it does not reattach).
+ * μ is the ideal neo-Hookean scale. A real launch only delivers part of that:
+ * rubber hysteresis returns roughly half the stored energy, and the band plus
+ * the hand/stick are accelerated along with the glider. See RUBBER_EFFICIENCY
+ * and LAUNCHER_ADDED_MASS. The hook goes slack permanently once L ≤ L0.
  */
 
 export interface RubberSpec {
@@ -24,9 +24,14 @@ export interface RubberSpec {
   mu: number;
 }
 
+/** Fraction of the ideal tension that reaches the glider (hysteresis). */
+export const RUBBER_EFFICIENCY = 0.58;
+/** Band plus launcher mass that shares the launch acceleration, kg. */
+export const LAUNCHER_ADDED_MASS = 0.0018;
+
 export const DEFAULT_RUBBER: RubberSpec = {
   naturalLength: 0.11,
-  mu: 3.15,
+  mu: 5.1,
 };
 
 export function rubberForce(length: number, spec: RubberSpec = DEFAULT_RUBBER): number {

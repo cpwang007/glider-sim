@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Lang } from './i18n';
 import { t } from './i18n';
 import type { Quat } from './sim/math';
+import { GYM_HALF_WIDTH, GYM_LENGTH } from './sim/simulate';
 
 export type CamMode = 'chase' | 'side';
 
@@ -21,6 +22,7 @@ export interface SceneHandle {
   setCamera: (mode: CamMode) => void;
   snapCamera: () => void;
   fitView: () => void;
+  setVenue: (ceilingM: number | null) => void;
   render: () => void;
   dispose: () => void;
 }
@@ -119,6 +121,64 @@ export function createScene(host: HTMLElement): SceneHandle {
 
   const glider = new THREE.Group();
   scene.add(glider);
+
+  const gym = new THREE.Group();
+  scene.add(gym);
+  const wallMat = new THREE.MeshLambertMaterial({
+    color: 0x8eacc4,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const ceilMat = new THREE.MeshLambertMaterial({
+    color: 0xd7e7f4,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x2f6284 });
+
+  function clearGym() {
+    for (const child of [...gym.children]) {
+      gym.remove(child);
+      const mesh = child as THREE.Mesh;
+      mesh.geometry?.dispose();
+    }
+  }
+
+  function setVenue(ceilingM: number | null) {
+    clearGym();
+    if (!ceilingM || ceilingM <= 0) {
+      gym.visible = false;
+      return;
+    }
+    gym.visible = true;
+    const length = GYM_LENGTH + 2;
+    const width = GYM_HALF_WIDTH * 2;
+    const midX = (GYM_LENGTH - 2) / 2;
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(length, width), ceilMat);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.set(midX, ceilingM, 0);
+    gym.add(ceil);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(length, width)), edgeMat);
+    edges.rotation.x = Math.PI / 2;
+    edges.position.set(midX, ceilingM, 0);
+    gym.add(edges);
+    const wall = (w: number, h: number, x: number, z: number, rotY: number) => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat);
+      mesh.position.set(x, h / 2, z);
+      mesh.rotation.y = rotY;
+      gym.add(mesh);
+    };
+    wall(length, ceilingM, midX, GYM_HALF_WIDTH, 0);
+    wall(length, ceilingM, midX, -GYM_HALF_WIDTH, 0);
+    wall(width, ceilingM, GYM_LENGTH, 0, Math.PI / 2);
+    wall(width, ceilingM, -2, 0, Math.PI / 2);
+  }
+
+  setVenue(9);
 
   const trails = new Map<number, { air: THREE.Mesh; ground: THREE.Mesh }>();
   const trailData = new Map<number, TrailPoint[]>();
@@ -429,6 +489,7 @@ export function createScene(host: HTMLElement): SceneHandle {
       zoom = 1;
       snap = true;
     },
+    setVenue,
     render,
     dispose() {
       clearTrails();

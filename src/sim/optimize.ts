@@ -6,7 +6,7 @@
 
 import type { ControlInputs } from './aircraft';
 import { DEG } from './math';
-import { simulate } from './simulate';
+import { simulate, type SimResult } from './simulate';
 
 export interface LaunchBox {
   launchAngle: [number, number];
@@ -17,7 +17,7 @@ export interface LaunchBox {
 /** Same limits as the launch sliders. */
 export const LAUNCH_BOX: LaunchBox = {
   launchAngle: [5 * DEG, 75 * DEG],
-  stretch: [0.08, 0.4],
+  stretch: [0.08, 0.26],
   bankAngle: [-45 * DEG, 45 * DEG],
 };
 
@@ -30,7 +30,7 @@ export interface SearchPlan {
 
 export const FULL_PLAN: SearchPlan = {
   launchSteps: [8, 16, 26, 38, 52].map((d) => d * DEG),
-  stretchSteps: [0.1, 0.16, 0.22, 0.3, 0.38],
+  stretchSteps: [0.1, 0.14, 0.18, 0.22, 0.26],
   bankSteps: [-24, -8, 0, 8, 24].map((d) => d * DEG),
   nmIters: 22,
 };
@@ -46,6 +46,38 @@ export interface OptimizeResult {
   inputs: ControlInputs;
   flightTime: number;
   evaluations: number;
+}
+
+/**
+ * Flight time, minus a penalty for striking the ceiling or a wall.
+ * A launch that only gets its height by hitting the ceiling loses to a
+ * slightly shorter pull that stays in clear air.
+ */
+export function scoreFlight(result: SimResult): number {
+  if (!result.sane) return 0;
+  return (
+    result.flightTime -
+    Math.min(result.ceilingHits, 2) * 3 -
+    Math.min(result.wallHits, 3) * 0.8
+  );
+}
+
+export interface OptimumNote {
+  /** Chosen stretch is well short of the longest pull the slider allows. */
+  eased: boolean;
+  ceilingHits: number;
+  stayedClear: boolean;
+  bankDeg: number;
+}
+
+export function describeOptimum(best: ControlInputs, flown: SimResult, box: LaunchBox = LAUNCH_BOX): OptimumNote {
+  const ceiling = best.ceilingM ?? 0;
+  return {
+    eased: best.stretch < box.stretch[1] * 0.9,
+    ceilingHits: flown.ceilingHits,
+    stayedClear: ceiling > 0 && flown.ceilingHits === 0,
+    bankDeg: ((best.bankAngle ?? 0) * 180) / Math.PI,
+  };
 }
 
 type Vec = [number, number, number];
@@ -103,11 +135,13 @@ export function optimizeLaunch(
   const total = gridCount + plan.nmIters * 3;
   let done = 0;
   let bestTime = -1;
+  let bestScore = -Infinity;
   let bestX: Vec = [0.2, 0.3, 0.5];
   const cache = new Map<string, number>();
 
-  const consider = (x: Vec, time: number) => {
-    if (time > bestTime) {
+  const consider = (x: Vec, time: number, scoreValue: number) => {
+    if (scoreValue > bestScore) {
+      bestScore = scoreValue;
       bestTime = time;
       bestX = clamp01(x);
     }
@@ -121,16 +155,17 @@ export function optimizeLaunch(
     const inputs = toInputs(base, box, x);
     const result = simulate(inputs);
     const time = result.sane ? result.flightTime : 0;
-    cache.set(key, time);
+    const scoreValue = scoreFlight(result);
+    cache.set(key, scoreValue);
     done += 1;
-    consider(x, time);
+    consider(x, time, scoreValue);
     onProgress?.({
       done,
       total: Math.max(total, done),
       bestTime: Math.max(bestTime, 0),
       best: toInputs(base, box, bestX),
     });
-    return time;
+    return scoreValue;
   };
 
   for (const launch of plan.launchSteps) {

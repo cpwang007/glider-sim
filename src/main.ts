@@ -1,8 +1,8 @@
 import { DEFAULT_INPUTS, buildAircraft, type ControlInputs } from './sim/aircraft';
 import type { DiagnosisId, Sample } from './sim/diagnose';
 import { DEG } from './sim/math';
-import { previewLaunch, simulate, type SimResult } from './sim/simulate';
-import type { OptimizeProgress, OptimizeResult } from './sim/optimize';
+import { MAX_TIME, previewLaunch, simulate, type SimResult } from './sim/simulate';
+import { describeOptimum, type OptimizeProgress, type OptimizeResult, type OptimumNote } from './sim/optimize';
 import { t, type Key, type Lang } from './i18n';
 import { createScene, type CamMode, type TrailPoint } from './scene';
 
@@ -103,7 +103,7 @@ const SLIDERS: SliderSpec[] = [
     id: 'stretch',
     group: 'launch',
     min: 8,
-    max: 40,
+    max: 26,
     step: 0.5,
     unit: 'cm',
     fromDefault: (i) => i.stretch * 100,
@@ -152,6 +152,8 @@ const state = {
   playT: 0,
   active: -1,
   rate: 1,
+  ceiling: 9,
+  optNote: null as OptimumNote | null,
 };
 
 app.innerHTML = `
@@ -210,11 +212,13 @@ app.innerHTML = `
       <p class="hint" id="cgMm"></p>
       <section class="slider-group">
         <h3 data-k="groupLaunch"></h3>
+        <label class="ceiling"><strong data-k="ceiling"></strong><select id="ceiling"></select></label>
         <div id="sliders-launch"></div>
         <button class="opt-btn" type="button" id="optimize"></button>
         <div id="optProgress" hidden>
           <div class="opt-bar"><i id="optFill"></i></div>
           <p id="optText"></p>
+          <p id="optWhy" class="opt-why"></p>
         </div>
       </section>
       <div class="row">
@@ -233,9 +237,39 @@ const scene = createScene(stage);
 const chordMm = 58;
 
 function inputsFromSliders(): ControlInputs {
-  const inputs: ControlInputs = { ...DEFAULT_INPUTS };
+  const inputs: ControlInputs = { ...DEFAULT_INPUTS, ceilingM: state.ceiling > 0 ? state.ceiling : null };
   for (const spec of SLIDERS) spec.toInputs(state.values[spec.id], inputs);
   return inputs;
+}
+
+function paintCeiling() {
+  const sel = document.querySelector<HTMLSelectElement>('#ceiling')!;
+  const options: Array<[number, string]> = [
+    [0, t(state.lang, 'ceilingNone')],
+    [7, t(state.lang, 'ceilingM', { m: 7 })],
+    [9, t(state.lang, 'ceilingM', { m: 9 })],
+    [12, t(state.lang, 'ceilingM', { m: 12 })],
+  ];
+  sel.innerHTML = options.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+  sel.value = String(state.ceiling);
+}
+
+function paintOptWhy() {
+  const el = document.querySelector('#optWhy');
+  if (!el) return;
+  const note = state.optNote;
+  if (!note) {
+    el.textContent = '';
+    return;
+  }
+  const bank = `${note.bankDeg > 0 ? '+' : ''}${note.bankDeg.toFixed(0)}`;
+  const bits = [
+    t(state.lang, note.eased ? 'optWhyEase' : 'optWhyLong'),
+    Math.abs(note.bankDeg) < 4 ? t(state.lang, 'optWhyLevel') : t(state.lang, 'optWhyBank', { bank }),
+  ];
+  if (note.ceilingHits > 0) bits.push(t(state.lang, 'optWhyCeil', { n: note.ceilingHits }));
+  else if (note.stayedClear) bits.push(t(state.lang, 'optWhyClear'));
+  el.textContent = bits.join(' ');
 }
 
 function applyText() {
@@ -260,7 +294,9 @@ function applyText() {
   document.querySelector('#fitView')!.textContent = t(state.lang, 'fit');
   document.querySelector('#resetAll')!.textContent = t(state.lang, 'resetAll');
   scene.setLanguage(state.lang);
+  paintCeiling();
   paintLaunchButton();
+  paintOptWhy();
   paintHud(currentSample());
   paintResult();
   paintTable();
@@ -318,18 +354,22 @@ function paintHud(sample: Sample | null) {
 }
 
 function tone(id: DiagnosisId): string {
-  if (id === 'good' || id === 'turn') return 'good';
+  if (id === 'good' || id === 'turn' || id === 'longLoop') return 'good';
   if (id === 'stall' || id === 'porpoise' || id === 'short') return 'warn';
   return 'bad';
 }
 
 function hintKey(result: SimResult): Key {
+  if (result.diagnosis.id === 'longLoop') {
+    return result.diagnosis.loopCount > 1 ? 'hintLongLoops' : 'hintLongLoop';
+  }
   if (result.diagnosis.id === 'good' && result.diagnosis.stallTime > 0.2) return 'hintGoodMush';
   const map: Record<DiagnosisId, Key> = {
     good: 'hintGood',
     turn: 'hintTurn',
     spiral: 'hintSpiral',
     loop: 'hintLoop',
+    longLoop: 'hintLongLoop',
     stall: 'hintStall',
     porpoise: 'hintPorpoise',
     dive: 'hintDive',
@@ -354,13 +394,22 @@ function paintResult() {
   const r = flight.result;
   box.hidden = false;
   box.className = `result ${tone(r.diagnosis.id)}`;
+  const timeText = r.stillAirborne
+    ? t(state.lang, 'stillAirborneTime', { n: Math.round(MAX_TIME) })
+    : `${r.flightTime.toFixed(1)} s`;
+  const flags = [
+    r.stillAirborne ? `<p class="flag">${t(state.lang, 'stillAirborne', { n: Math.round(MAX_TIME) })}</p>` : '',
+    r.ceilingHits > 0 ? `<p class="flag">${t(state.lang, 'ceilingHit', { n: r.ceilingHits })}</p>` : '',
+    r.wallHits > 0 ? `<p class="flag">${t(state.lang, 'wallHit', { n: r.wallHits })}</p>` : '',
+  ].join('');
   box.innerHTML = `
     <div class="stats">
-      <div class="stat-time"><span>${t(state.lang, 'time')}</span><b>${r.flightTime.toFixed(1)} s</b></div>
+      <div class="stat-time"><span>${t(state.lang, 'time')}</span><b>${timeText}</b></div>
       <div><span>${t(state.lang, 'distance')}</span><b>${r.distance.toFixed(1)} m</b></div>
       <div><span>${t(state.lang, 'height')}</span><b>${r.maxHeight.toFixed(1)} m</b></div>
       <div><span>${t(state.lang, 'launchSpeed')}</span><b>${r.launchSpeed.toFixed(1)} m/s</b></div>
     </div>
+    ${flags}
     <p>${hintText(r)}</p>
   `;
 }
@@ -394,10 +443,11 @@ function paintTable() {
     .map((f) => {
       const r = f.result;
       const isBest = state.flights.length > 0 && Math.abs(r.flightTime - best) < 0.05;
+      const timeCell = r.stillAirborne ? `&gt;${Math.round(MAX_TIME)}` : r.flightTime.toFixed(1);
       return `<tr class="${isBest ? 'best' : ''}">
         <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${t(state.lang, 'optimizedTag')}</em>` : ''}</td>
         <td class="settings">${settingsCell(f.inputs)}</td>
-        <td class="time">${r.flightTime.toFixed(1)}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
+        <td class="time">${timeCell}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
         <td>${r.distance.toFixed(1)}</td>
         <td>${r.maxHeight.toFixed(1)}</td>
       </tr>`;
@@ -589,6 +639,10 @@ function launch(options?: { optimized?: boolean }) {
   if (state.playing || state.optimizing) return;
   const inputs = inputsFromSliders();
   const result = simulate(inputs);
+  if (options?.optimized) {
+    state.optNote = describeOptimum(inputs, result);
+    paintOptWhy();
+  }
   const color = COLORS[state.flights.length % COLORS.length]!;
   const flight: Flight = {
     n: state.flights.length + 1,
@@ -670,11 +724,22 @@ document.querySelector('.panel')!.addEventListener('click', (event) => {
   paintChord();
 });
 
+document.querySelector('#ceiling')!.addEventListener('change', (event) => {
+  state.ceiling = Number((event.target as HTMLSelectElement).value);
+  scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
+  if (!state.playing) {
+    showPose(previewLaunch(inputsFromSliders()));
+    scene.snapCamera();
+  }
+});
 document.querySelector('#launch')!.addEventListener('click', () => launch());
 document.querySelector('#optimize')!.addEventListener('click', () => startOptimize());
 document.querySelector('#resetAll')!.addEventListener('click', () => {
   for (const spec of SLIDERS) state.values[spec.id] = spec.fromDefault(DEFAULT_INPUTS);
   for (const spec of SLIDERS) refreshSlider(spec.id);
+  state.ceiling = 9;
+  paintCeiling();
+  scene.setVenue(9);
   paintChord();
   syncGliderMesh();
   if (!state.playing) {

@@ -34,6 +34,8 @@ export interface ControlInputs {
   rudder?: number;
   /** Wing dihedral, radians. Positive tips up. */
   dihedral?: number;
+  /** Gym ceiling in meters. Null or 0 means outdoor, no ceiling. */
+  ceilingM?: number | null;
   /** Optional overrides for later sliders. */
   mass?: number;
   wingArea?: number;
@@ -79,14 +81,15 @@ export interface Aircraft {
 }
 
 export const DEFAULT_INPUTS: ControlInputs = {
-  cgFraction: 0.33,
-  decalage: 2.2 * DEG,
-  launchAngle: 16 * DEG,
-  stretch: 0.18,
+  cgFraction: 0.31,
+  decalage: 1.55 * DEG,
+  launchAngle: 20 * DEG,
+  stretch: 0.17,
   bankAngle: 0,
   tailHeight: 0,
   rudder: 0.45 * DEG,
   dihedral: 7 * DEG,
+  ceilingM: 9,
 };
 
 /** How much of the wing's downwash still reaches a tail this far above the wing. */
@@ -150,13 +153,13 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     span,
     aspect,
     incidence: inputs.decalage,
-    cl0: 0.03,
+    cl0: 0.2,
     clAlpha: clAlphaWing,
     alphaStall: 13 * DEG,
     alphaStallNeg: 8 * DEG,
-    cd0Base: 0.011,
-    cd0Re: 1.8,
-    oswald: 0.8,
+    cd0Base: 0.012,
+    cd0Re: 0.9,
+    oswald: 0.88,
     cmAc: -0.015,
     cmQ: -10,
     clSep: 1.05,
@@ -173,8 +176,8 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     clAlpha: clAlphaTail,
     alphaStall: 9 * DEG,
     alphaStallNeg: 9 * DEG,
-    cd0Base: 0.01,
-    cd0Re: 1.6,
+    cd0Base: 0.007,
+    cd0Re: 0.55,
     oswald: 0.75,
     cmAc: 0,
     cmQ: 0,
@@ -192,8 +195,8 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     clAlpha: clAlphaFin,
     alphaStall: 10 * DEG,
     alphaStallNeg: 10 * DEG,
-    cd0Base: 0.016,
-    cd0Re: 4.2,
+    cd0Base: 0.008,
+    cd0Re: 0.6,
     oswald: 0.7,
     cmAc: 0,
     cmQ: 0,
@@ -221,7 +224,7 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     clBeta: -dihedral * clAlphaWing * 0.28,
     clP: -0.45,
     hook: { x: 0.025, z: 0 },
-    fuseArea: 0.00016,
+    fuseArea: 0.00006,
     handHeight: 1.55,
     rubber: DEFAULT_RUBBER,
     chord,
