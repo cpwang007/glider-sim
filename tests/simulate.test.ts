@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_INPUTS } from '../src/sim/aircraft';
+import { DEFAULT_INPUTS, circleEstimate } from '../src/sim/aircraft';
 import { diagnose, type Sample } from '../src/sim/diagnose';
 import { DEG } from '../src/sim/math';
 import { MAX_TIME, simulate } from '../src/sim/simulate';
@@ -154,5 +154,23 @@ describe('simulated flights', () => {
       0,
     );
     expect(short.id).toBe('loop');
+  });
+
+  it('tumbles instead of gliding when the static margin is negative', () => {
+    const aft = simulate({ ...DEFAULT_INPUTS, cgFraction: 0.62, ceilingM: null });
+    expect(aft.aircraft.staticMargin).toBeLessThan(0);
+    expect(aft.flightTime).toBeLessThan(6);
+    expect(['good', 'longLoop', 'turn']).not.toContain(aft.diagnosis.id);
+  });
+
+  it('reads a straight path or a circle from the rudder', () => {
+    expect(circleEstimate(0).direction).toBe('straight');
+    const right = circleEstimate(0.45 * DEG);
+    expect(right.direction).toBe('right');
+    expect(right.radiusM ?? 0).toBeGreaterThan(15);
+    expect(right.radiusM ?? 0).toBeLessThan(40);
+    const left = circleEstimate(-3 * DEG);
+    expect(left.direction).toBe('left');
+    expect(left.radiusM ?? 99).toBeLessThan(8);
   });
 });

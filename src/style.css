@@ -245,10 +245,19 @@ input[type="range"] {
 }
 
 .icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
   border-radius: 999px;
   background: #f3efe4;
-  padding: 0 10px;
+  padding: 0;
+  flex: 0 0 auto;
 }
+
+.readout { margin: 4px 0 0; font-size: 0.85rem; font-weight: 650; }
+.readout.warn { color: var(--warn); }
+.readout.bad { color: var(--bad); }
+.showing { margin: 0 0 6px; color: var(--muted); font-size: 0.8rem; }
 
 .chord {
   position: relative;

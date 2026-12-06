@@ -1,12 +1,10 @@
-import { DEFAULT_INPUTS, buildAircraft, type ControlInputs } from './sim/aircraft';
+import { DEFAULT_INPUTS, buildAircraft, circleEstimate, type ControlInputs } from './sim/aircraft';
 import type { DiagnosisId, Sample } from './sim/diagnose';
 import { DEG } from './sim/math';
 import { MAX_TIME, previewLaunch, simulate, type SimResult } from './sim/simulate';
 import { describeOptimum, type OptimizeProgress, type OptimizeResult, type OptimumNote } from './sim/optimize';
 import { t, type Key, type Lang } from './i18n';
 import { createScene, type CamMode, type TrailPoint } from './scene';
-
-const COLORS = ['#e23d2b', '#1d6fd6', '#0f9d78', '#c4840c', '#7c3aed', '#e06a2c', '#0e7490', '#be185d'];
 
 interface SliderSpec {
   id: 'cg' | 'decalage' | 'tail' | 'rudder' | 'dihedral' | 'launch' | 'stretch' | 'bank';
@@ -63,9 +61,9 @@ const SLIDERS: SliderSpec[] = [
   {
     id: 'rudder',
     group: 'aircraft',
-    min: -12,
-    max: 12,
-    step: 0.5,
+    min: -3,
+    max: 3,
+    step: 0.1,
     unit: '°',
     fromDefault: (i) => ((i.rudder ?? DEFAULT_INPUTS.rudder!) / DEG),
     toInputs: (v, i) => {
@@ -77,7 +75,7 @@ const SLIDERS: SliderSpec[] = [
     id: 'dihedral',
     group: 'aircraft',
     min: 0,
-    max: 15,
+    max: 10,
     step: 0.5,
     unit: '°',
     fromDefault: (i) => ((i.dihedral ?? DEFAULT_INPUTS.dihedral!) / DEG),
@@ -154,6 +152,9 @@ const state = {
   rate: 1,
   ceiling: 9,
   optNote: null as OptimumNote | null,
+  optProgress: null as OptimizeProgress | null,
+  nextId: 1,
+  dropped: 0,
 };
 
 app.innerHTML = `
@@ -181,6 +182,7 @@ app.innerHTML = `
           <button class="reset-exp" type="button" id="clear" data-k="clear"></button>
         </div>
         <p class="table-key" data-k="tableKey"></p>
+        <p class="showing" id="showing" hidden></p>
         <p class="empty" id="empty"></p>
         <div class="table-wrap" id="tableWrap" hidden>
           <table>
@@ -297,6 +299,8 @@ function applyText() {
   paintCeiling();
   paintLaunchButton();
   paintOptWhy();
+  if (state.optProgress) showOptimizeProgress(state.optProgress);
+  for (const spec of SLIDERS) refreshSlider(spec.id);
   paintHud(currentSample());
   paintResult();
   paintTable();
@@ -438,6 +442,9 @@ function paintTable() {
   empty.hidden = state.flights.length > 0;
   empty.textContent = state.flights.length ? '' : t(state.lang, 'empty');
   wrap.hidden = state.flights.length === 0;
+  const showing = document.querySelector<HTMLElement>('#showing')!;
+  showing.hidden = state.dropped === 0;
+  showing.textContent = state.dropped ? t(state.lang, 'showingLatest', { n: state.flights.length }) : '';
   const best = state.flights.reduce((m, f) => Math.max(m, f.result.flightTime), 0);
   body.innerHTML = state.flights
     .map((f) => {
@@ -532,6 +539,12 @@ function syncGliderMesh() {
 }
 
 function sliderHtml(spec: SliderSpec): string {
+  const extra =
+    spec.id === 'cg'
+      ? '<p class="readout" id="marginReadout"></p>'
+      : spec.id === 'rudder'
+        ? '<p class="readout" id="rudderReadout"></p>'
+        : '';
   return `
     <label class="slider" data-slider="${spec.id}">
       <header>
@@ -541,6 +554,7 @@ function sliderHtml(spec: SliderSpec): string {
       </header>
       <p class="hint"></p>
       <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${state.values[spec.id]}" data-input="${spec.id}" />
+      ${extra}
     </label>`;
 }
 
@@ -552,11 +566,58 @@ function buildSliders() {
   for (const spec of SLIDERS) refreshSlider(spec.id);
 }
 
+function colorFor(id: number): string {
+  const hue = Math.round((id * 137.508) % 360);
+  return `hsl(${hue} 68% 36%)`;
+}
+
+function paintMargin() {
+  const el = document.querySelector<HTMLElement>('#marginReadout');
+  if (!el) return;
+  const margin = buildAircraft(inputsFromSliders()).staticMargin * 100;
+  const n = margin.toFixed(1);
+  const label = t(state.lang, 'marginLabel', { n });
+  if (margin < 0) {
+    el.className = 'readout bad';
+    el.textContent = `${label} · ${t(state.lang, 'marginNeg')}`;
+  } else if (margin < 5) {
+    el.className = 'readout warn';
+    el.textContent = `${label} · ${t(state.lang, 'marginNear')}`;
+  } else {
+    el.className = 'readout';
+    el.textContent = label;
+  }
+}
+
+function paintRudder() {
+  const el = document.querySelector<HTMLElement>('#rudderReadout');
+  if (!el) return;
+  const turn = circleEstimate((state.values.rudder ?? 0) * DEG);
+  el.className = 'readout';
+  if (turn.direction === 'straight' || turn.radiusM === null) {
+    el.textContent = t(state.lang, 'turnStraight');
+  } else if (turn.direction === 'right') {
+    el.textContent = t(state.lang, 'turnRight', { r: turn.radiusM.toFixed(0) });
+  } else {
+    el.textContent = t(state.lang, 'turnLeft', { r: turn.radiusM.toFixed(0) });
+  }
+}
+
 function refreshSlider(id: SliderSpec['id']) {
   const spec = SLIDERS.find((s) => s.id === id)!;
-  const input = document.querySelector<HTMLInputElement>(`[data-input="${id}"]`)!;
+  const input = document.querySelector<HTMLInputElement>(`[data-input="${id}"]`);
+  if (!input) return;
   input.value = String(state.values[id]);
-  document.querySelector(`[data-val="${id}"]`)!.textContent = spec.format(state.values[id]);
+  const text = spec.format(state.values[id]);
+  document.querySelector(`[data-val="${id}"]`)!.textContent = text;
+  input.setAttribute('aria-label', t(state.lang, spec.id));
+  input.setAttribute('aria-valuemin', String(spec.min));
+  input.setAttribute('aria-valuemax', String(spec.max));
+  input.setAttribute('aria-valuenow', String(state.values[id]));
+  input.setAttribute('aria-valuetext', text);
+  if (id === 'dihedral') input.title = t(state.lang, 'dihedralHint');
+  if (id === 'cg') paintMargin();
+  if (id === 'rudder') paintRudder();
 }
 
 function onSlider(id: SliderSpec['id'], value: number) {
@@ -574,6 +635,7 @@ function onSlider(id: SliderSpec['id'], value: number) {
 }
 
 function showOptimizeProgress(progress: OptimizeProgress) {
+  state.optProgress = progress;
   const box = document.querySelector<HTMLElement>('#optProgress')!;
   box.hidden = false;
   const fill = document.querySelector<HTMLElement>('#optFill')!;
@@ -643,9 +705,10 @@ function launch(options?: { optimized?: boolean }) {
     state.optNote = describeOptimum(inputs, result);
     paintOptWhy();
   }
-  const color = COLORS[state.flights.length % COLORS.length]!;
+  const n = state.nextId++;
+  const color = colorFor(n);
   const flight: Flight = {
-    n: state.flights.length + 1,
+    n,
     color,
     inputs,
     result,
@@ -655,6 +718,7 @@ function launch(options?: { optimized?: boolean }) {
   state.flights.push(flight);
   if (state.flights.length > 12) {
     const dropped = state.flights.shift()!;
+    state.dropped += 1;
     scene.clearTrails();
     for (const older of state.flights) {
       if (older !== flight) scene.setTrail(older.n, older.color, older.points, older.points.length);
@@ -749,6 +813,7 @@ document.querySelector('#resetAll')!.addEventListener('click', () => {
 });
 document.querySelector('#clear')!.addEventListener('click', () => {
   state.flights = [];
+  state.dropped = 0;
   state.active = -1;
   state.playing = false;
   scene.clearTrails();
@@ -778,10 +843,13 @@ document.querySelector('[data-action="lang"]')!.addEventListener('click', () => 
 });
 
 window.addEventListener('keydown', (event) => {
-  if (event.code === 'Space' && event.target === document.body) {
-    event.preventDefault();
-    launch();
-  }
+  if (event.code !== 'Space' || event.repeat) return;
+  const target = event.target as HTMLElement | null;
+  const tag = target?.tagName;
+  if (tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  if (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range') return;
+  event.preventDefault();
+  launch();
 });
 
 new ResizeObserver(() => scene.resize()).observe(stage);

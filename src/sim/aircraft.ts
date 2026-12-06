@@ -87,12 +87,28 @@ export const DEFAULT_INPUTS: ControlInputs = {
   stretch: 0.17,
   bankAngle: 0,
   tailHeight: 0,
-  rudder: 0.45 * DEG,
+  rudder: 0.5 * DEG,
   dihedral: 7 * DEG,
   ceilingM: 9,
 };
 
 /** How much of the wing's downwash still reaches a tail this far above the wing. */
+/**
+ * Kid-facing turn estimate at a 4 m/s glide.
+ * Under about 0.15° of rudder the path is straight. More rudder tightens the circle.
+ */
+export function circleEstimate(rudderRad: number): {
+  direction: 'straight' | 'right' | 'left';
+  radiusM: number | null;
+} {
+  const deg = Math.abs(rudderRad) / DEG;
+  if (deg < 0.15) return { direction: 'straight', radiusM: null };
+  return {
+    direction: rudderRad > 0 ? 'right' : 'left',
+    radiusM: Math.min(80, Math.max(4, 11 / deg)),
+  };
+}
+
 export function wakeFactor(tailHeight: number, span: number): number {
   const sigma = Math.max(0.02, 0.18 * span);
   const x = tailHeight / sigma;
@@ -161,7 +177,9 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     cd0Re: 0.9,
     oswald: 0.88,
     cmAc: -0.015,
-    cmQ: -10,
+    // A negative static margin is already unstable. The heavy pitch damping
+    // used on a stable trim would otherwise let that airplane stall and keep flying.
+    cmQ: staticMargin < 0 ? -1.2 : -10,
     clSep: 1.05,
     eta: 1,
   };

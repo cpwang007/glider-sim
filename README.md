@@ -98,7 +98,7 @@ A rectangular balsa/foam catapult glider, not a contest indoor duration model (t
 | Neutral point | about 54% chord at the default geometry (see below) |
 | Default CG | 31% chord, so the static margin is about 23% of the chord |
 | Dihedral | 7° |
-| Rudder | 0.45° of trailing-edge right, so the glide turns and the path is visible in 3D |
+| Rudder | 0.5° of trailing-edge right, so the glide turns and the path is visible in 3D |
 | Default launch | 20° elevation, 17 cm of stretch, wings level, 9 m gym ceiling |
 | Hook | 25 mm ahead of the CG, on the centerline (no vertical offset, so the band itself does not pitch the nose) |
 | Hand | the anchor is 1.55 m above the ground |
@@ -141,11 +141,11 @@ The angle of attack of each surface is taken from the velocity at that point, v_
 
 which is the far-wake result (about twice the wing’s induced angle) with a 0.85 factor because the tail is not infinitely far downstream. ε is subtracted from the tail’s angle of attack.
 
-On top of the tail’s rate damping, the wing is given a pitch-damping derivative C_m,q = −10 (moment coefficient per unit of q c / 2V). A textbook wing is closer to −1 or −2; the tail already supplies the larger share through the local-flow calculation above. The extra wing term is there so the short-period motion after the zoom settles into the glide instead of dropping the nose through the floor on the first phugoid half-cycle. It is the least standard number in the model, and it is called out here for that reason.
+On top of the tail’s rate damping, the wing is given a pitch-damping derivative C_m,q = −10 (moment coefficient per unit of q c / 2V). A textbook wing is closer to −1 or −2; the tail already supplies the larger share through the local-flow calculation above. The extra wing term is there so the short-period motion after the zoom settles into the glide instead of dropping the nose through the floor on the first phugoid half-cycle. It is the least standard number in the model, and it is called out here for that reason. When the center of gravity is behind the neutral point the static margin is negative, and that heavy damping is reduced so the nose runs away into a tumble instead of settling into a long stall. The page shows the static margin beside the CG slider and warns when it is near zero or negative.
 
 Dihedral does not come from a strip integration. A roll moment C_lβ = −Γ a_w × 0.28 multiplies sideslip, and roll damping is C_lp = −0.45 on the usual pb/2V. The fin’s own force and moment provide the weathercock stability and the yaw damping. Launch bank is the attitude at release: launch elevation, then a roll about the nose. Positive bank rotates the right wing down, so the lift vector gains a component toward the right and the path curves that way. Around 15–30° the glider still climbs and glides, but the track bends. At 45° the bank stays large while it is already descending and the turn tightens into a spiral dive.
 
-Rudder deflection is the vertical fin’s incidence. Positive deflection (trailing edge to the right) pushes the fin left, which yaws the nose right. It adds to whatever turn the launch bank already started. The default is a small +0.45°, a slight built-in right turn.
+Rudder deflection is the vertical fin’s incidence. Positive deflection (trailing edge to the right) pushes the fin left, which yaws the nose right. It adds to whatever turn the launch bank already started. The default is a small +0.5°, a slight built-in right turn. The rudder slider runs from −3° to +3° in 0.1° steps and shows whether that is a straight glide or a left or right circle, with a rough radius at a 4 m/s glide.
 
 Dihedral enters as a sideslip roll derivative, C_lβ = −Γ a_w × 0.28. More dihedral makes a banked glider roll back toward wings-level; zero dihedral leaves a banked launch rolled for longer, so it is more willing to spiral. The wing mesh shows the same angle.
 
