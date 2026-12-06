@@ -3,6 +3,7 @@ import type { DiagnosisId, Sample } from './sim/diagnose';
 import { DEG } from './sim/math';
 import { MAX_TIME, previewLaunch, simulate, type SimResult } from './sim/simulate';
 import { describeOptimum, type OptimizeProgress, type OptimizeResult, type OptimumNote } from './sim/optimize';
+import { eventScore, judgeChallenges, scatterInputs, settingsKey, trimAdvice } from './sim/coach';
 import { t, type Key, type Lang } from './i18n';
 import { createScene, type CamMode, type TrailPoint } from './scene';
 
@@ -132,6 +133,9 @@ interface Flight {
   result: SimResult;
   points: TrailPoint[];
   optimized?: boolean;
+  handToss?: boolean;
+  nominalKey: string;
+  scattered: boolean;
 }
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -157,6 +161,11 @@ const state = {
   dropped: 0,
   tab: 'launch' as 'aircraft' | 'launch',
   resultOpen: true,
+  history: [] as Flight[],
+  attemptTimes: [] as number[],
+  scoreN: 2,
+  scatter: false,
+  repeatSummary: null as { mean: number; spread: number } | null,
 };
 
 app.innerHTML = `
@@ -228,6 +237,18 @@ app.innerHTML = `
           <p id="optText"></p>
           <p id="optWhy" class="opt-why"></p>
         </div>
+      </section>
+      <section class="coach">
+        <h3 data-k="coachTitle"></h3>
+        <button class="secondary" type="button" id="trimTest" data-k="trimTest"></button>
+        <label class="scatter"><input id="scatter" type="checkbox" /> <span data-k="scatter"></span></label>
+        <button class="secondary" type="button" id="repeat5" data-k="repeat5"></button>
+        <p id="repeatStats" class="hint"></p>
+        <h3 data-k="challenges"></h3>
+        <ul id="challengeList"></ul>
+        <label class="score-n"><span data-k="scoreBefore"></span> <input id="scoreN" type="number" min="1" max="6" step="1" value="2" /> <span data-k="scoreAfter"></span></label>
+        <p class="score-note" data-k="scoreNote"></p>
+        <p id="scoreLine"></p>
       </section>
       <div class="row">
         <button class="text-btn" type="button" id="resetAll"></button>
@@ -307,6 +328,7 @@ function applyText() {
   paintOptWhy();
   if (state.optProgress) showOptimizeProgress(state.optProgress);
   paintTabs();
+  paintCoach();
   for (const spec of SLIDERS) refreshSlider(spec.id);
   paintHud(currentSample());
   paintResult();
@@ -337,6 +359,10 @@ function paintLaunchButton() {
   const opt = document.querySelector<HTMLButtonElement>('#optimize');
   btn.disabled = state.playing || state.optimizing;
   btn.textContent = state.playing ? t(state.lang, 'flying') : t(state.lang, 'launchBtn');
+  for (const id of ['trimTest', 'repeat5']) {
+    const extra = document.querySelector<HTMLButtonElement>(`#${id}`);
+    if (extra) extra.disabled = state.playing || state.optimizing;
+  }
   if (opt) {
     opt.disabled = state.playing || state.optimizing;
     opt.textContent = state.optimizing ? t(state.lang, 'optimizing') : t(state.lang, 'optimize');
@@ -432,7 +458,9 @@ function paintResult() {
       <div><span>${t(state.lang, 'launchSpeed')}</span><b>${r.launchSpeed.toFixed(1)} m/s</b></div>
     </div>
     ${flags}
-    <p>${hintText(r)}</p>
+    <p>${adviceText(r)}</p>
+    <p>${whyText(r)}</p>
+    ${flight.handToss ? '' : `<p>${hintText(r)}</p>`}
   `;
 }
 
@@ -470,7 +498,7 @@ function paintTable() {
       const isBest = state.flights.length > 0 && Math.abs(r.flightTime - best) < 0.05;
       const timeCell = r.stillAirborne ? `&gt;${Math.round(MAX_TIME)}` : r.flightTime.toFixed(1);
       return `<tr class="${isBest ? 'best' : ''}">
-        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${t(state.lang, 'optimizedTag')}</em>` : ''}</td>
+        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${t(state.lang, 'optimizedTag')}</em>` : ''}${f.handToss ? `<em class="opt-tag">${t(state.lang, 'trimTag')}</em>` : ''}</td>
         <td class="settings">${settingsCell(f.inputs)}</td>
         <td class="time">${timeCell}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
         <td>${r.distance.toFixed(1)}</td>
@@ -716,35 +744,88 @@ function startOptimize() {
   worker.postMessage({ type: 'start', base: inputsFromSliders() });
 }
 
-function launch(options?: { optimized?: boolean }) {
-  if (state.playing || state.optimizing) return;
-  const inputs = inputsFromSliders();
-  const result = simulate(inputs);
+function adviceText(result: SimResult): string {
+  const advice = trimAdvice(result);
+  const cg = advice.cgPercent.toFixed(0);
+  const dec = advice.decDeg.toFixed(1);
+  const bank = advice.bankDeg.toFixed(0);
+  if (advice.kind === 'stall') return t(state.lang, 'trimStall', { cg, dec });
+  if (advice.kind === 'dive') return t(state.lang, 'trimDive', { cg, dec });
+  if (advice.kind === 'spiral') return t(state.lang, 'trimSpiral', { bank });
+  return t(state.lang, 'trimGood');
+}
+
+function whyText(result: SimResult): string {
+  const cg = (result.inputs.cgFraction * 100).toFixed(0);
+  const np = (result.aircraft.neutralPoint * 100).toFixed(0);
+  const sm = (result.aircraft.staticMargin * 100).toFixed(0);
+  const dec = (result.inputs.decalage / DEG).toFixed(1);
+  if (result.aircraft.staticMargin < 0) return t(state.lang, 'whyUnstable', { cg, np });
+  return t(state.lang, 'whyStable', { cg, np, sm, dec });
+}
+
+function paintCoach() {
+  const flags = judgeChallenges(state.history);
+  const items: Array<[keyof typeof flags, Key, Key]> = [
+    ['straight', 'chStraight', 'chHintStraight'],
+    ['right', 'chRight', 'chHintRight'],
+    ['ceiling', 'chCeiling', 'chHintCeiling'],
+    ['ten', 'chTen', 'chHintTen'],
+    ['consistent', 'chConsistent', 'chHintConsistent'],
+  ];
+  document.querySelector('#challengeList')!.innerHTML = items
+    .map(([id, label, hint]) => {
+      const ok = flags[id];
+      return `<li class="badge"><header><span>${t(state.lang, label)}</span><b class="${ok ? 'pass' : 'fail'}">${t(state.lang, ok ? 'pass' : 'notYet')}</b></header>${ok ? '' : `<p class="hint">${t(state.lang, hint)}</p>`}</li>`;
+    })
+    .join('');
+  const score = eventScore(state.attemptTimes, state.scoreN);
+  document.querySelector('#scoreLine')!.textContent = t(state.lang, 'scoreLine', {
+    n: state.attemptTimes.length,
+    score: score.toFixed(1),
+  });
+  const box = document.querySelector<HTMLInputElement>('#scoreN');
+  if (box && document.activeElement !== box) box.value = String(state.scoreN);
+  const scatter = document.querySelector<HTMLInputElement>('#scatter');
+  if (scatter) scatter.checked = state.scatter;
+  const summary = state.repeatSummary;
+  document.querySelector('#repeatStats')!.textContent = summary
+    ? t(state.lang, 'repeatStats', { mean: summary.mean.toFixed(1), spread: summary.spread.toFixed(1) })
+    : '';
+}
+
+function rememberFlight(inputs: ControlInputs, nominal: ControlInputs, options?: { optimized?: boolean; handToss?: boolean; scattered?: boolean }): Flight {
+  const result = simulate(inputs, { handToss: options?.handToss });
   if (options?.optimized) {
     state.optNote = describeOptimum(inputs, result);
     paintOptWhy();
   }
   const n = state.nextId++;
-  const color = colorFor(n);
   const flight: Flight = {
     n,
-    color,
+    color: colorFor(n),
     inputs,
     result,
     points: result.samples.map((s) => ({ north: s.north, east: s.east, alt: s.altitude })),
     optimized: options?.optimized,
+    handToss: options?.handToss,
+    nominalKey: settingsKey(nominal),
+    scattered: options?.scattered === true,
   };
+  state.history.push(flight);
+  state.attemptTimes.push(result.flightTime);
   state.flights.push(flight);
   if (state.flights.length > 12) {
-    const dropped = state.flights.shift()!;
+    state.flights.shift();
     state.dropped += 1;
     scene.clearTrails();
-    for (const older of state.flights) {
-      if (older !== flight) scene.setTrail(older.n, older.color, older.points, older.points.length);
-    }
-    void dropped;
+    for (const older of state.flights) scene.setTrail(older.n, older.color, older.points, older.points.length);
   }
-  state.active = state.flights.length - 1;
+  return flight;
+}
+
+function playFlight(flight: Flight) {
+  state.active = state.flights.indexOf(flight);
   state.playT = 0;
   state.playing = true;
   state.resultOpen = true;
@@ -756,7 +837,32 @@ function launch(options?: { optimized?: boolean }) {
   syncGliderMesh();
   paintLaunchButton();
   paintTable();
+  paintCoach();
   document.querySelector<HTMLDivElement>('#result')!.hidden = true;
+}
+
+function launch(options?: { optimized?: boolean; handToss?: boolean }) {
+  if (state.playing || state.optimizing) return;
+  const nominal = inputsFromSliders();
+  const scattered = !options?.handToss && state.scatter;
+  const inputs = scattered ? scatterInputs(nominal) : nominal;
+  playFlight(rememberFlight(inputs, nominal, { ...options, scattered }));
+}
+
+function repeatFive() {
+  if (state.playing || state.optimizing) return;
+  const nominal = inputsFromSliders();
+  const times: number[] = [];
+  let last: Flight | null = null;
+  for (let i = 0; i < 5; i++) {
+    const inputs = scatterInputs(nominal);
+    last = rememberFlight(inputs, nominal, { scattered: true });
+    times.push(last.result.flightTime);
+  }
+  const mean = times.reduce((sum, time) => sum + time, 0) / times.length;
+  const spread = Math.max(...times) - Math.min(...times);
+  state.repeatSummary = { mean, spread };
+  if (last) playFlight(last);
 }
 
 function finishPlayback() {
@@ -767,6 +873,7 @@ function finishPlayback() {
   paintLaunchButton();
   paintResult();
   paintTable();
+  paintCoach();
 }
 
 let last = performance.now();
@@ -831,6 +938,16 @@ document.querySelector('#ceiling')!.addEventListener('change', (event) => {
   }
 });
 document.querySelector('#launch')!.addEventListener('click', () => launch());
+document.querySelector('#trimTest')!.addEventListener('click', () => launch({ handToss: true }));
+document.querySelector('#repeat5')!.addEventListener('click', () => repeatFive());
+document.querySelector('#scatter')!.addEventListener('change', (event) => {
+  state.scatter = (event.target as HTMLInputElement).checked;
+});
+document.querySelector('#scoreN')!.addEventListener('change', (event) => {
+  const n = Math.round(Number((event.target as HTMLInputElement).value));
+  state.scoreN = Math.min(6, Math.max(1, Number.isFinite(n) ? n : 2));
+  paintCoach();
+});
 document.querySelector('#optimize')!.addEventListener('click', () => startOptimize());
 document.querySelector('#resetAll')!.addEventListener('click', () => {
   for (const spec of SLIDERS) state.values[spec.id] = spec.fromDefault(DEFAULT_INPUTS);
@@ -847,6 +964,9 @@ document.querySelector('#resetAll')!.addEventListener('click', () => {
 });
 document.querySelector('#clear')!.addEventListener('click', () => {
   state.flights = [];
+  state.history = [];
+  state.attemptTimes = [];
+  state.repeatSummary = null;
   state.dropped = 0;
   state.active = -1;
   state.playing = false;
@@ -855,6 +975,7 @@ document.querySelector('#clear')!.addEventListener('click', () => {
   paintLaunchButton();
   paintTable();
   paintResult();
+  paintCoach();
   syncGliderMesh();
   showPose(previewLaunch(inputsFromSliders()));
   scene.snapCamera();

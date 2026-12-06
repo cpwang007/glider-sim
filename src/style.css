@@ -285,6 +285,31 @@ input[type="range"] {
 .readout.bad { color: var(--bad); }
 .showing { margin: 0 0 6px; color: var(--muted); font-size: 0.8rem; }
 
+.coach { margin-top: 8px; }
+.coach h3 { margin: 12px 0 8px; font-size: 0.92rem; color: var(--teal-dark); }
+.secondary {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #f7f3ea;
+  font-weight: 700;
+  cursor: pointer;
+}
+.secondary:disabled { opacity: 0.55; cursor: progress; }
+.scatter { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 0.85rem; line-height: 1.35; }
+.scatter input { width: 20px; height: 20px; margin-top: 2px; flex: 0 0 auto; }
+.score-n { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-weight: 700; }
+.score-n input { width: 64px; min-height: 44px; font: inherit; text-align: center; border-radius: 8px; border: 1px solid var(--line); }
+.score-note { margin: 4px 0; color: var(--muted); font-size: 0.75rem; line-height: 1.35; }
+#challengeList { list-style: none; margin: 0; padding: 0; }
+.badge { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.badge header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.badge b.pass { color: var(--good); }
+.badge b.fail { color: var(--muted); font-weight: 600; }
+.badge .hint { margin: 2px 0 0; }
+
 .chord {
   position: relative;
   height: 28px;

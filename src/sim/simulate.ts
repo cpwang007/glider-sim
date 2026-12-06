@@ -301,6 +301,18 @@ function combine(s: State, k1: Deriv, k2: Deriv, k3: Deriv, k4: Deriv, dt: numbe
   };
 }
 
+function tossState(ac: Aircraft, bankAngle: number): State {
+  const q = quatFromLaunch(0, bankAngle);
+  const dir = rotateBodyToNed(q, { x: 1, y: 0, z: 0 });
+  const speed = 4;
+  return {
+    pos: { x: 0, y: 0, z: -2 },
+    vel: { x: dir.x * speed, y: dir.y * speed, z: dir.z * speed },
+    q,
+    om: v(),
+  };
+}
+
 function initialState(ac: Aircraft, launchAngle: number, stretch: number, bankAngle: number): State {
   const q = quatFromLaunch(launchAngle, bankAngle);
   const dir = rotateBodyToNed(q, { x: 1, y: 0, z: 0 });
@@ -363,10 +375,18 @@ function finiteState(state: State): boolean {
   return nums.every((n) => Number.isFinite(n)) && mag(state.vel) < 80 && mag(state.om) < 120;
 }
 
-export function simulate(inputs: ControlInputs): SimResult {
+export interface SimOptions {
+  /** Hand toss: no rubber, about 2 m up, about 4 m/s, wings at the current bank. */
+  handToss?: boolean;
+}
+
+export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimResult {
   const ac = buildAircraft(inputs);
-  let state = initialState(ac, inputs.launchAngle, inputs.stretch, inputs.bankAngle ?? 0);
-  let rubberOn = inputs.stretch > 0.005;
+  const toss = options.handToss === true;
+  let state = toss
+    ? tossState(ac, inputs.bankAngle ?? 0)
+    : initialState(ac, inputs.launchAngle, inputs.stretch, inputs.bankAngle ?? 0);
+  let rubberOn = !toss && inputs.stretch > 0.005;
   const samples: Sample[] = [];
   const aero = zerosAero();
   const rubberF = v();
@@ -375,7 +395,7 @@ export function simulate(inputs: ControlInputs): SimResult {
   const scratchRF = v();
   const scratchRM = v();
 
-  let launchSpeed = 0;
+  let launchSpeed = toss ? mag(state.vel) : 0;
   let sawRelease = !rubberOn;
   let maxHeight = -state.pos.z;
   let sane = true;
