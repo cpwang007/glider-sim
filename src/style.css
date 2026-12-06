@@ -168,6 +168,30 @@ h1 {
 
 .intro { margin: 0 0 12px; line-height: 1.45; color: var(--muted); font-size: 0.95rem; }
 
+.slider-group h3 {
+  margin: 12px 0 8px;
+  font-size: 0.92rem;
+  color: var(--teal-dark);
+  border-bottom: 2px solid #d7eee8;
+  padding-bottom: 4px;
+}
+.opt-btn {
+  width: 100%;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: #b45309;
+  color: white;
+  font-weight: 700;
+  min-height: 44px;
+  cursor: pointer;
+}
+.opt-btn:disabled { opacity: 0.55; cursor: progress; }
+.opt-bar { height: 8px; margin-top: 8px; background: #efe6d4; border-radius: 99px; overflow: hidden; }
+.opt-bar i { display: block; height: 100%; width: 0; background: #b45309; }
+#optText { margin: 6px 0 0; font-size: 0.78rem; color: var(--muted); line-height: 1.35; }
+.set-a, .set-l { display: block; }
+.opt-tag { display: block; font-style: normal; font-size: 0.65rem; color: #9a3412; font-weight: 700; }
 .slider {
   margin: 0 0 12px;
   padding-bottom: 8px;

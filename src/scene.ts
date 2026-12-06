@@ -33,6 +33,9 @@ export interface GliderSpec {
   tailX: number;
   tailSpan: number;
   tailChord: number;
+  dihedral: number;
+  tailHeight: number;
+  rudder: number;
 }
 
 const MAX_PTS = 1200;
@@ -150,7 +153,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     const wingX = (spec.cgFraction - 0.5) * spec.chord;
 
     const right = new THREE.Group();
-    right.rotation.x = -7 * (Math.PI / 180);
+    right.rotation.x = -spec.dihedral;
     const rightWing = new THREE.Mesh(new THREE.BoxGeometry(spec.chord, thick, spec.span / 2), wood);
     rightWing.position.set(wingX, 0, spec.span / 4);
     right.add(rightWing);
@@ -160,7 +163,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     right.rotation.z = spec.decalage;
 
     const left = new THREE.Group();
-    left.rotation.x = 7 * (Math.PI / 180);
+    left.rotation.x = spec.dihedral;
     const leftWing = new THREE.Mesh(new THREE.BoxGeometry(spec.chord, thick, spec.span / 2), wood);
     leftWing.position.set(wingX, 0, -spec.span / 4);
     left.add(leftWing);
@@ -176,9 +179,10 @@ export function createScene(host: HTMLElement): SceneHandle {
       new THREE.BoxGeometry(spec.tailChord, thick * 0.8, spec.tailSpan),
       wood,
     );
-    hStab.position.set(spec.tailX, 0, 0);
+    hStab.position.set(spec.tailX, spec.tailHeight, 0);
     const vStab = new THREE.Mesh(new THREE.BoxGeometry(spec.tailChord * 0.85, 0.055, thick), finMat);
-    vStab.position.set(spec.tailX, 0.03, 0);
+    vStab.position.set(spec.tailX, spec.tailHeight + 0.03, 0);
+    vStab.rotation.y = -spec.rudder;
 
     glider.add(fuse, left, right, hStab, vStab);
   }
@@ -213,7 +217,7 @@ export function createScene(host: HTMLElement): SceneHandle {
       dz /= len;
       const half = style === 'ground' ? 0.09 : 0;
       const lift = style === 'ground' ? 0.03 : Math.max(p.alt, 0.05);
-      const top = style === 'ground' ? lift : lift + 0.09;
+      const top = style === 'ground' ? lift : lift + 0.28;
       positions[i * 6] = p.north - dz * half;
       positions[i * 6 + 1] = lift;
       positions[i * 6 + 2] = p.east + dx * half;
@@ -290,13 +294,15 @@ export function createScene(host: HTMLElement): SceneHandle {
     }
     const spanX = Math.max(maxX - minX, 6);
     const spanY = Math.max(maxY, 3);
-    const marginX = Math.max(1.5, spanX * 0.08);
-    const marginY = Math.max(1.2, spanY * 0.12);
+    const marginX = Math.max(1.5, spanX * 0.1);
+    const marginY = Math.max(1.2, spanY * 0.14);
+    // Short glides need extra space under the ground so the result card does not cover the landing.
+    // Tall climbs only need a few metres of that, or the arc is pushed off the top.
+    const extraBelow = spanY < 10 ? Math.max(1.6, spanY * 0.36) : Math.min(4, spanY * 0.16);
     return {
       minX: minX - marginX,
       maxX: maxX + marginX,
-      // Extra room below the ground line so the landing stays above the result card.
-      minY: -spanY * 0.42,
+      minY: -extraBelow,
       maxY: maxY + marginY,
       minZ,
       maxZ,

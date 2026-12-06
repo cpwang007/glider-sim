@@ -126,11 +126,13 @@ function aerodynamics(ac: Aircraft, state: State, out: AeroOut): void {
   const tailV = add(vb, cross(state.om, ac.tailR));
   const tailSpeed = Math.hypot(tailV.x, tailV.y, tailV.z);
   const alphaFlowT = Math.atan2(tailV.z, tailV.x);
-  const epsilon = ac.downwashK * cW.cl;
+  // A tail above or below the wing plane sits partly out of the rolled-up wake.
+  const epsilon = ac.downwashK * cW.cl * ac.wake;
   const alphaT = alphaFlowT + ac.htail.incidence - epsilon;
   const reT = reynolds(tailSpeed, ac.htail.chord, ac.nu);
   const cT = surfaceCoefficients(alphaT, reT, ac.htail);
-  const qT = 0.5 * ac.rho * tailSpeed * tailSpeed * ac.htail.eta;
+  const etaTail = ac.htail.eta + (1 - ac.htail.eta) * (1 - ac.wake) * 0.65;
+  const qT = 0.5 * ac.rho * tailSpeed * tailSpeed * etaTail;
   const fT = horizontalSurfaceForce(qT, ac.htail.area, alphaFlowT, cT.cl, cT.cd);
   const mT = cross(ac.tailR, fT);
 

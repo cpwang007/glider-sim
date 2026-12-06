@@ -1,6 +1,6 @@
 # 弹射滑翔机实验室 / Catapult Glider Lab
 
-A static site for middle-school students (about 11–14) in the spirit of a Science Olympiad flight event. You set the center of gravity, the wing-to-tail angle, the launch angle, how far the rubber band is stretched, and the wing bank at release, then watch a small glider climb, pull over, and glide. A banked launch curves. Too much bank can spiral down. Bad trims stall, porpoise, loop, or dive. Each launch is a row in the comparison table beside the view.
+A static site for middle-school students (about 11–14) in the spirit of a Science Olympiad flight event. Sliders are split into aircraft settings and launch settings. Aircraft: center of gravity, wing-to-tail angle, tail height above the wing, rudder deflection, and dihedral. Launch: elevation, rubber stretch, and bank. **Optimize launch** searches those three launch controls, with the aircraft held fixed, and flies the longest flight time it finds. Bad trims stall, porpoise, loop, dive, or spiral. Each launch is a row in the comparison table beside the view.
 
 The page is Chinese by default, with an English toggle. There is no backend. `npm run build` writes a `dist/` folder that can be hosted on GitHub Pages as-is.
 
@@ -26,7 +26,7 @@ Asset URLs are relative (`base: './'` in `vite.config.ts`), so the same build wo
 npm test
 ```
 
-Vitest covers the rubber-band force and energy, the lift curve through stall, induced drag, static stability ahead of and behind the neutral point, launch bank (the right wing drops and the path curves the corresponding way), and a few full flights: a sensible trim, energy loss after the band goes slack, faster launches from more stretch, a dive from too little decalage, a stall or loop from an aft center of gravity or a very steep launch, and a spiral from a 45° launch bank.
+Vitest covers the rubber-band force and energy, the lift curve through stall, induced drag, static stability, launch bank, tail height and wake, rudder yaw, dihedral roll stiffness, a short launch-parameter search, and full flights for a sensible trim, a dive, a stall or loop, and a spiral.
 
 ## Deploy to GitHub Pages
 
@@ -46,13 +46,23 @@ After that, every push to `main` deploys with the workflow’s `GITHUB_TOKEN` (`
 
 ## What the screen is doing
 
-Five sliders, each with a unit and its own reset:
+Sliders are in two groups, each with a unit and its own reset.
+
+**Aircraft**
 
 1. **Center of gravity** — percent of wing chord from the leading edge (also shown in millimetres).
-2. **Wing-to-tail angle (decalage)** — wing incidence minus horizontal-tail incidence. The tail chord is the body reference, so this is how much the wing is tilted up relative to the tail.
-3. **Launch angle** — fuselage elevation above the horizon when the band is released.
-4. **Rubber stretch** — extension past the band’s resting length.
-5. **Launch bank** — angle between the wings and the horizontal at release, from −45° to +45°. Positive means the right wing is lower.
+2. **Wing-to-tail angle (decalage)** — wing incidence minus horizontal-tail incidence.
+3. **Tail height** — vertical gap between the horizontal stabilizer and the wing, −30 mm to +40 mm. Positive puts the tail above the wing.
+4. **Rudder** — vertical-fin deflection, −12° to +12°. Positive yaws the nose right.
+5. **Dihedral** — wing-tip rise, 0° to 15°. The default is 7°.
+
+**Launch**
+
+6. **Launch angle** — fuselage elevation above the horizon when the band is released.
+7. **Rubber stretch** — extension past the band’s resting length.
+8. **Launch bank** — wing tilt at release, −45° to +45°. Positive lowers the right wing.
+
+**Optimize launch** keeps the aircraft sliders fixed and searches the three launch sliders (a coarse grid, then Nelder–Mead inside the same limits) in a web worker. A progress line shows the best flight time so far. When the search finishes, those sliders move to the result, the glider flies, and the new table row is marked optimized.
 
 The comparison table sits at the top of the side panel, one row per launch: the run number in that flight’s trajectory color, the five settings, then **flight time (滞空时间)** in large type, distance, and maximum height. The longest flight time is highlighted. **Reset** clears every row and every trajectory so a new set of experiments can start. **Reset sliders** only puts the five controls back to their defaults.
 
@@ -132,7 +142,13 @@ which is the far-wake result (about twice the wing’s induced angle) with a 0.8
 
 On top of the tail’s rate damping, the wing is given a pitch-damping derivative C_m,q = −10 (moment coefficient per unit of q c / 2V). A textbook wing is closer to −1 or −2; the tail already supplies the larger share through the local-flow calculation above. The extra wing term is there so the short-period motion after the zoom settles into the glide instead of dropping the nose through the floor on the first phugoid half-cycle. It is the least standard number in the model, and it is called out here for that reason.
 
-Dihedral does not come from a strip integration. A roll moment C_lβ = −Γ a_w × 0.28 multiplies sideslip, and roll damping is C_lp = −0.45 on the usual pb/2V. The fin’s own force and moment provide the weathercock stability and the yaw damping. The small fixed rudder starts a gentle right turn even with wings level. Launch bank is separate: the attitude at release is the launch elevation, then a roll about the nose. Positive bank rotates the right wing down, so the lift vector (body “up”) gains a component toward the right. The flight path curves that way, with sideslip and a roll moment from the 7° dihedral that tries to level the wings. Around 15–30° the glider still climbs and glides, but the track bends. At 45° the bank stays large while it is already descending and the turn tightens into a spiral dive. A unit test checks that +30° and −30° finish on opposite sides of the launch line, and that 45° is labeled a spiral.
+Dihedral does not come from a strip integration. A roll moment C_lβ = −Γ a_w × 0.28 multiplies sideslip, and roll damping is C_lp = −0.45 on the usual pb/2V. The fin’s own force and moment provide the weathercock stability and the yaw damping. Launch bank is the attitude at release: launch elevation, then a roll about the nose. Positive bank rotates the right wing down, so the lift vector gains a component toward the right and the path curves that way. Around 15–30° the glider still climbs and glides, but the track bends. At 45° the bank stays large while it is already descending and the turn tightens into a spiral dive.
+
+Rudder deflection is the vertical fin’s incidence. Positive deflection (trailing edge to the right) pushes the fin left, which yaws the nose right. It adds to whatever turn the launch bank already started. The default is a small +0.45°, a slight built-in right turn.
+
+Dihedral enters as a sideslip roll derivative, C_lβ = −Γ a_w × 0.28. More dihedral makes a banked glider roll back toward wings-level; zero dihedral leaves a banked launch rolled for longer, so it is more willing to spiral. The wing mesh shows the same angle.
+
+Tail height moves the horizontal stabilizer and the fin together on the body z axis (positive slider = tail above the wing = negative body z). Downwash at the tail is multiplied by a wake factor exp(−½ (h / 0.18b)²), so a tail in the wing plane feels the full downwash and a tail several centimetres above or below the wing feels less. Dynamic pressure on the tail also rises slightly as it leaves the wake. The vertical offset changes the drag moment too: drag on a high tail is nose-up, drag on a low tail is nose-down. A unit test checks that +30° and −30° bank finish on opposite sides, that 45° is a spiral, that rudder sign follows the yaw, and that dihedral reduces the leftover bank.
 
 ### Rubber launch
 
@@ -171,7 +187,7 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 
 默认是中文。右上角可以换成英文。
 
-五个旋钮分别是重心（从前缘算起的弦长百分比）、机翼比尾翼多翘起的角度、发射仰角、皮筋比原长多拉出的长度，和松手时机翼的倾斜角（正值表示右机翼较低）。右侧对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。重置会清掉表和轨迹；恢复默认旋钮只把五个旋钮拨回去。
+旋钮分成两组。飞机参数：重心、机翼相对尾翼的角度、尾翼高度差（正值表示尾翼比机翼高）、方向舵偏角（正值向右拐）、上反角。发射参数：仰角、皮筋拉伸、发射倾斜角（正值表示右机翼较低）。自动优化发射会固定飞机参数，在发射旋钮的范围内搜索，让滞空时间尽量长，然后自动飞一次，并在表里标成「优化」。对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。重置会清掉表和轨迹；恢复默认旋钮只把旋钮拨回去。侧面镜头会把整段轨迹收进画面，滚轮或双指可以缩放，适合画面会回到全貌。
 
 飞得好的时候，它会爬升、在最高点附近改平，然后滑翔。重心太后或机翼角度太大，容易失速、上下晃，甚至翻跟头。重心太前或机翼角度太小，会一头扎下去。皮筋拉得越长，出手越快，大约从每秒十几米到二十多米。
 

@@ -2,13 +2,15 @@ import { DEFAULT_INPUTS, buildAircraft, type ControlInputs } from './sim/aircraf
 import type { DiagnosisId, Sample } from './sim/diagnose';
 import { DEG } from './sim/math';
 import { previewLaunch, simulate, type SimResult } from './sim/simulate';
+import type { OptimizeProgress, OptimizeResult } from './sim/optimize';
 import { t, type Key, type Lang } from './i18n';
 import { createScene, type CamMode, type TrailPoint } from './scene';
 
 const COLORS = ['#e23d2b', '#1d6fd6', '#0f9d78', '#c4840c', '#7c3aed', '#e06a2c', '#0e7490', '#be185d'];
 
 interface SliderSpec {
-  id: 'cg' | 'decalage' | 'launch' | 'stretch' | 'bank';
+  id: 'cg' | 'decalage' | 'tail' | 'rudder' | 'dihedral' | 'launch' | 'stretch' | 'bank';
+  group: 'aircraft' | 'launch';
   min: number;
   max: number;
   step: number;
@@ -21,6 +23,7 @@ interface SliderSpec {
 const SLIDERS: SliderSpec[] = [
   {
     id: 'cg',
+    group: 'aircraft',
     min: 18,
     max: 62,
     step: 0.5,
@@ -33,6 +36,7 @@ const SLIDERS: SliderSpec[] = [
   },
   {
     id: 'decalage',
+    group: 'aircraft',
     min: -2,
     max: 7,
     step: 0.1,
@@ -44,7 +48,47 @@ const SLIDERS: SliderSpec[] = [
     format: (v) => `${v.toFixed(1)}°`,
   },
   {
+    id: 'tail',
+    group: 'aircraft',
+    min: -30,
+    max: 40,
+    step: 1,
+    unit: 'mm',
+    fromDefault: (i) => (i.tailHeight ?? 0) * 1000,
+    toInputs: (v, i) => {
+      i.tailHeight = v / 1000;
+    },
+    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(0)} mm`,
+  },
+  {
+    id: 'rudder',
+    group: 'aircraft',
+    min: -12,
+    max: 12,
+    step: 0.5,
+    unit: '°',
+    fromDefault: (i) => ((i.rudder ?? DEFAULT_INPUTS.rudder!) / DEG),
+    toInputs: (v, i) => {
+      i.rudder = v * DEG;
+    },
+    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`,
+  },
+  {
+    id: 'dihedral',
+    group: 'aircraft',
+    min: 0,
+    max: 15,
+    step: 0.5,
+    unit: '°',
+    fromDefault: (i) => ((i.dihedral ?? DEFAULT_INPUTS.dihedral!) / DEG),
+    toInputs: (v, i) => {
+      i.dihedral = v * DEG;
+    },
+    format: (v) => `${v.toFixed(1)}°`,
+  },
+  {
     id: 'launch',
+    group: 'launch',
     min: 5,
     max: 75,
     step: 1,
@@ -57,6 +101,7 @@ const SLIDERS: SliderSpec[] = [
   },
   {
     id: 'stretch',
+    group: 'launch',
     min: 8,
     max: 40,
     step: 0.5,
@@ -69,6 +114,7 @@ const SLIDERS: SliderSpec[] = [
   },
   {
     id: 'bank',
+    group: 'launch',
     min: -45,
     max: 45,
     step: 1,
@@ -87,6 +133,7 @@ interface Flight {
   inputs: ControlInputs;
   result: SimResult;
   points: TrailPoint[];
+  optimized?: boolean;
 }
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -101,6 +148,7 @@ const state = {
   >,
   flights: [] as Flight[],
   playing: false,
+  optimizing: false,
   playT: 0,
   active: -1,
   rate: 1,
@@ -149,12 +197,24 @@ app.innerHTML = `
       </section>
       <button class="launch" type="button" id="launch"></button>
       <p class="intro" data-k="intro"></p>
-      <div id="sliders"></div>
+      <section class="slider-group">
+        <h3 data-k="groupAircraft"></h3>
+        <div id="sliders-aircraft"></div>
+      </section>
       <div class="chord" id="chord" title="">
         <i class="ac" style="left:25%"></i>
         <i class="cg" id="cgMark" style="left:33%"></i>
       </div>
       <p class="hint" id="cgMm"></p>
+      <section class="slider-group">
+        <h3 data-k="groupLaunch"></h3>
+        <div id="sliders-launch"></div>
+        <button class="opt-btn" type="button" id="optimize"></button>
+        <div id="optProgress" hidden>
+          <div class="opt-bar"><i id="optFill"></i></div>
+          <p id="optText"></p>
+        </div>
+      </section>
       <div class="row">
         <button class="text-btn" type="button" id="resetAll"></button>
       </div>
@@ -215,8 +275,13 @@ function paintChord() {
 
 function paintLaunchButton() {
   const btn = document.querySelector<HTMLButtonElement>('#launch')!;
-  btn.disabled = state.playing;
+  const opt = document.querySelector<HTMLButtonElement>('#optimize');
+  btn.disabled = state.playing || state.optimizing;
   btn.textContent = state.playing ? t(state.lang, 'flying') : t(state.lang, 'launchBtn');
+  if (opt) {
+    opt.disabled = state.playing || state.optimizing;
+    opt.textContent = state.optimizing ? t(state.lang, 'optimizing') : t(state.lang, 'optimize');
+  }
 }
 
 function gf(newton: number): string {
@@ -298,14 +363,21 @@ function paintResult() {
   `;
 }
 
+function signed(value: number, digits: number, suffix: string): string {
+  const text = value.toFixed(digits);
+  return `${value > 0 ? '+' : ''}${text}${suffix}`;
+}
+
 function settingsCell(inputs: ControlInputs): string {
   const cg = (inputs.cgFraction * 100).toFixed(0);
   const dec = (inputs.decalage / DEG).toFixed(1);
+  const tail = signed((inputs.tailHeight ?? 0) * 1000, 0, '');
+  const rudder = signed((inputs.rudder ?? DEFAULT_INPUTS.rudder!) / DEG, 1, '°');
+  const dihedral = ((inputs.dihedral ?? DEFAULT_INPUTS.dihedral!) / DEG).toFixed(0);
   const ang = (inputs.launchAngle / DEG).toFixed(0);
   const stretch = (inputs.stretch * 100).toFixed(0);
-  const bank = (inputs.bankAngle ?? 0) / DEG;
-  const bankText = `${bank > 0 ? '+' : ''}${bank.toFixed(0)}°`;
-  return `${cg}% · ${dec}° · ${ang}° · ${stretch} cm · ${bankText}`;
+  const bank = signed((inputs.bankAngle ?? 0) / DEG, 0, '°');
+  return `<span class="set-a">${cg}% · ${dec}° · ${tail} mm · ${rudder} · ${dihedral}°</span><span class="set-l">${ang}° · ${stretch} cm · ${bank}</span>`;
 }
 
 function paintTable() {
@@ -321,7 +393,7 @@ function paintTable() {
       const r = f.result;
       const isBest = state.flights.length > 0 && Math.abs(r.flightTime - best) < 0.05;
       return `<tr class="${isBest ? 'best' : ''}">
-        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}</td>
+        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${t(state.lang, 'optimizedTag')}</em>` : ''}</td>
         <td class="settings">${settingsCell(f.inputs)}</td>
         <td class="time">${r.flightTime.toFixed(1)}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
         <td>${r.distance.toFixed(1)}</td>
@@ -401,23 +473,30 @@ function syncGliderMesh() {
     tailX: ac.tailR.x,
     tailSpan: ac.htail.span,
     tailChord: ac.htail.chord,
+    dihedral: ac.dihedral,
+    tailHeight: ac.tailHeight,
+    rudder: ac.rudder,
   });
 }
 
+function sliderHtml(spec: SliderSpec): string {
+  return `
+    <label class="slider" data-slider="${spec.id}">
+      <header>
+        <strong></strong>
+        <span class="val" data-val="${spec.id}"></span>
+        <button class="icon-btn" type="button" data-reset="${spec.id}"></button>
+      </header>
+      <p class="hint"></p>
+      <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${state.values[spec.id]}" data-input="${spec.id}" />
+    </label>`;
+}
+
 function buildSliders() {
-  const root = document.querySelector('#sliders')!;
-  root.innerHTML = SLIDERS.map(
-    (spec) => `
-      <label class="slider" data-slider="${spec.id}">
-        <header>
-          <strong></strong>
-          <span class="val" data-val="${spec.id}"></span>
-          <button class="icon-btn" type="button" data-reset="${spec.id}"></button>
-        </header>
-        <p class="hint"></p>
-        <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${state.values[spec.id]}" data-input="${spec.id}" />
-      </label>`,
-  ).join('');
+  const aircraft = document.querySelector('#sliders-aircraft')!;
+  const launch = document.querySelector('#sliders-launch')!;
+  aircraft.innerHTML = SLIDERS.filter((spec) => spec.group === 'aircraft').map(sliderHtml).join('');
+  launch.innerHTML = SLIDERS.filter((spec) => spec.group === 'launch').map(sliderHtml).join('');
   for (const spec of SLIDERS) refreshSlider(spec.id);
 }
 
@@ -431,8 +510,8 @@ function refreshSlider(id: SliderSpec['id']) {
 function onSlider(id: SliderSpec['id'], value: number) {
   state.values[id] = value;
   refreshSlider(id);
-  if (id === 'cg' || id === 'decalage') {
-    paintChord();
+  if (id === 'cg' || id === 'decalage' || id === 'tail' || id === 'rudder' || id === 'dihedral') {
+    if (id === 'cg') paintChord();
     syncGliderMesh();
   }
   if (!state.playing) {
@@ -442,8 +521,70 @@ function onSlider(id: SliderSpec['id'], value: number) {
   }
 }
 
-function launch() {
-  if (state.playing) return;
+function showOptimizeProgress(progress: OptimizeProgress) {
+  const box = document.querySelector<HTMLElement>('#optProgress')!;
+  box.hidden = false;
+  const fill = document.querySelector<HTMLElement>('#optFill')!;
+  const pct = Math.min(100, (100 * progress.done) / Math.max(progress.total, 1));
+  fill.style.width = `${pct}%`;
+  const angle = (progress.best.launchAngle / DEG).toFixed(0);
+  const stretch = (progress.best.stretch * 100).toFixed(0);
+  const bank = (progress.best.bankAngle ?? 0) / DEG;
+  document.querySelector('#optText')!.textContent = t(state.lang, 'optProgress', {
+    pct: pct.toFixed(0),
+    time: progress.bestTime.toFixed(1),
+    angle,
+    stretch,
+    bank: `${bank > 0 ? '+' : ''}${bank.toFixed(0)}`,
+  });
+}
+
+function applyLaunchOptima(inputs: ControlInputs) {
+  const next: Record<SliderSpec['id'], number> = {
+    ...state.values,
+    launch: inputs.launchAngle / DEG,
+    stretch: inputs.stretch * 100,
+    bank: (inputs.bankAngle ?? 0) / DEG,
+  };
+  state.values = next;
+  for (const spec of SLIDERS) refreshSlider(spec.id);
+  syncGliderMesh();
+  showPose(previewLaunch(inputsFromSliders()));
+}
+
+function startOptimize() {
+  if (state.playing || state.optimizing) return;
+  state.optimizing = true;
+  paintLaunchButton();
+  const worker = new Worker(new URL('./optimize-worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (event: MessageEvent<{ type: string; progress?: OptimizeProgress; result?: OptimizeResult; message?: string }>) => {
+    const data = event.data;
+    if (data.type === 'progress' && data.progress) showOptimizeProgress(data.progress);
+    if (data.type === 'error') {
+      state.optimizing = false;
+      worker.terminate();
+      document.querySelector('#optText')!.textContent = data.message ?? '';
+      paintLaunchButton();
+    }
+    if (data.type === 'done' && data.result) {
+      state.optimizing = false;
+      worker.terminate();
+      applyLaunchOptima(data.result.inputs);
+      showOptimizeProgress({
+        done: data.result.evaluations,
+        total: data.result.evaluations,
+        bestTime: data.result.flightTime,
+        best: data.result.inputs,
+      });
+      paintLaunchButton();
+      launch({ optimized: true });
+    }
+  };
+  worker.postMessage({ type: 'start', base: inputsFromSliders() });
+}
+
+function launch(options?: { optimized?: boolean }) {
+  if (state.playing || state.optimizing) return;
   const inputs = inputsFromSliders();
   const result = simulate(inputs);
   const color = COLORS[state.flights.length % COLORS.length]!;
@@ -453,6 +594,7 @@ function launch() {
     inputs,
     result,
     points: result.samples.map((s) => ({ north: s.north, east: s.east, alt: s.altitude })),
+    optimized: options?.optimized,
   };
   state.flights.push(flight);
   if (state.flights.length > 12) {
@@ -510,14 +652,14 @@ syncGliderMesh();
 showPose(previewLaunch(inputsFromSliders()));
 scene.snapCamera();
 
-document.querySelector('#sliders')!.addEventListener('input', (event) => {
+document.querySelector('.panel')!.addEventListener('input', (event) => {
   const target = event.target as HTMLInputElement;
   const id = target.dataset.input as SliderSpec['id'] | undefined;
   if (!id) return;
   onSlider(id, Number(target.value));
 });
 
-document.querySelector('#sliders')!.addEventListener('click', (event) => {
+document.querySelector('.panel')!.addEventListener('click', (event) => {
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-reset]');
   if (!btn?.dataset.reset) return;
   const id = btn.dataset.reset as SliderSpec['id'];
@@ -526,7 +668,8 @@ document.querySelector('#sliders')!.addEventListener('click', (event) => {
   paintChord();
 });
 
-document.querySelector('#launch')!.addEventListener('click', launch);
+document.querySelector('#launch')!.addEventListener('click', () => launch());
+document.querySelector('#optimize')!.addEventListener('click', () => startOptimize());
 document.querySelector('#resetAll')!.addEventListener('click', () => {
   for (const spec of SLIDERS) state.values[spec.id] = spec.fromDefault(DEFAULT_INPUTS);
   for (const spec of SLIDERS) refreshSlider(spec.id);

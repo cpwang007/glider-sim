@@ -6,9 +6,8 @@
  * glide slowly after a zoom, with a rubber launch around 16 m/s. See the
  * README for the assumptions, including the augmented wing pitch damping.
  *
- * Extra controls (dihedral, rudder, mass, wing area) are already inputs.
- * The UI exposes four of them; pass the others to buildAircraft() to turn
- * them into sliders later without touching the integrator.
+ * Dihedral, rudder, and tail height are aircraft controls. Launch angle,
+ * stretch, and bank are varied by the launch optimizer without touching these.
  */
 
 import {
@@ -29,9 +28,13 @@ export interface ControlInputs {
   stretch: number;
   /** Roll at release, radians. Positive lowers the right wing. Defaults to 0. */
   bankAngle?: number;
-  /** Optional overrides — wire a slider to one of these later. */
-  dihedral?: number;
+  /** Horizontal tail above the wing, meters. Positive is a higher tail. */
+  tailHeight?: number;
+  /** Vertical fin deflection, radians. Positive yaws the nose to the right. */
   rudder?: number;
+  /** Wing dihedral, radians. Positive tips up. */
+  dihedral?: number;
+  /** Optional overrides for later sliders. */
   mass?: number;
   wingArea?: number;
   wingSpan?: number;
@@ -54,6 +57,10 @@ export interface Aircraft {
   downwashK: number;
   dihedral: number;
   rudder: number;
+  /** Meters, positive when the horizontal tail is above the wing. */
+  tailHeight: number;
+  /** 1 in the wing plane, smaller when the tail climbs out of the wake. */
+  wake: number;
   /** Roll moment coefficient per radian of sideslip, from dihedral. */
   clBeta: number;
   clP: number;
@@ -77,7 +84,17 @@ export const DEFAULT_INPUTS: ControlInputs = {
   launchAngle: 16 * DEG,
   stretch: 0.18,
   bankAngle: 0,
+  tailHeight: 0,
+  rudder: 0.45 * DEG,
+  dihedral: 7 * DEG,
 };
+
+/** How much of the wing's downwash still reaches a tail this far above the wing. */
+export function wakeFactor(tailHeight: number, span: number): number {
+  const sigma = Math.max(0.02, 0.18 * span);
+  const x = tailHeight / sigma;
+  return Math.exp(-0.5 * x * x);
+}
 
 const WING_SPAN = 0.27;
 const WING_CHORD = 0.058;
@@ -110,8 +127,10 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
   const clAlphaWing = finiteWingLiftSlope(4.5, aspect, 0.92);
   const clAlphaTail = finiteWingLiftSlope(4.2, tailAspect, 0.85);
   const clAlphaFin = finiteWingLiftSlope(3.6, vAspect, 0.8);
-  const dihedral = inputs.dihedral ?? 7 * DEG;
-  const rudder = inputs.rudder ?? 0.45 * DEG;
+  const dihedral = inputs.dihedral ?? DEFAULT_INPUTS.dihedral!;
+  const rudder = inputs.rudder ?? DEFAULT_INPUTS.rudder!;
+  const tailHeight = inputs.tailHeight ?? 0;
+  const wake = wakeFactor(tailHeight, span);
   const cg = inputs.cgFraction;
 
   // Wing AC is at 25% chord. Body +x points at the nose.
@@ -191,12 +210,14 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     htail,
     vtail,
     wingR: { x: wingX, y: 0, z: 0 },
-    tailR: { x: tailX, y: 0, z: 0 },
-    vtailR: { x: tailX, y: 0, z: -0.012 },
+    tailR: { x: tailX, y: 0, z: -tailHeight },
+    vtailR: { x: tailX, y: 0, z: -tailHeight - 0.012 },
     inertia: inertiaOf(mass, span, chord, TAIL_ARM),
     downwashK,
     dihedral,
     rudder,
+    tailHeight,
+    wake,
     clBeta: -dihedral * clAlphaWing * 0.28,
     clP: -0.45,
     hook: { x: 0.025, z: 0 },
