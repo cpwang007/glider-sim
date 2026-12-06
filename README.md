@@ -183,7 +183,7 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 - Rectangular wing and tail. One aerodynamic center per surface, not a vortex lattice.
 - The stall curve and C_m,q are shaped so a classroom launch can transition; they are low-Re-plausible, not a fit to one particular airfoil test.
 - Lateral dynamics are a real fin plus two stability derivatives (dihedral and roll damping), not a full strip theory of the wing.
-- The drawn glider is to scale in planform. Wing thickness is exaggerated slightly so the attitude reads on a screen. The wing panels show the 7° dihedral and the decalage.
+- The drawn glider is about 1.75× life size so a 27 cm wing is readable on the screen, and the wing thickness is exaggerated a little more so the attitude reads. The wing panels show the dihedral and the decalage. The chase camera sits close during the flight and steps back after landing so the trail does not fill the picture.
 - A flight still airborne at 120 s is stopped and labeled as such, so a very light trim cannot run forever.
 
 ## 给老师和同学

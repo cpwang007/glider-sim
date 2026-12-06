@@ -23,6 +23,8 @@ export interface SceneHandle {
   snapCamera: () => void;
   fitView: () => void;
   setVenue: (ceilingM: number | null) => void;
+  /** After landing, the chase camera steps back so the trail does not fill the frame. */
+  setChaseWide: (wide: boolean) => void;
   render: () => void;
   dispose: () => void;
 }
@@ -184,6 +186,7 @@ export function createScene(host: HTMLElement): SceneHandle {
   const trailData = new Map<number, TrailPoint[]>();
 
   let mode: CamMode = 'chase';
+  let chaseWide = false;
   let snap = true;
   /** 1 fits the trajectories. Smaller pulls the camera closer. */
   let zoom = 1;
@@ -257,6 +260,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     bodyZ.copy(down).multiplyScalar(-1);
     gliderPos.copy(nedToThree(north, east, -alt));
     const basis = new THREE.Matrix4().makeBasis(bodyX, bodyZ, bodyY);
+    basis.scale(new THREE.Vector3(1.75, 1.75, 1.75));
     glider.matrix.copy(basis);
     glider.matrix.setPosition(gliderPos);
     glider.matrixAutoUpdate = false;
@@ -275,9 +279,9 @@ export function createScene(host: HTMLElement): SceneHandle {
       const len = Math.hypot(dx, dz) || 1;
       dx /= len;
       dz /= len;
-      const half = style === 'ground' ? 0.09 : 0;
-      const lift = style === 'ground' ? 0.03 : Math.max(p.alt, 0.05);
-      const top = style === 'ground' ? lift : lift + 0.28;
+      const half = style === 'ground' ? 0.045 : 0;
+      const lift = style === 'ground' ? 0.02 : Math.max(p.alt, 0.04);
+      const top = style === 'ground' ? lift : lift + 0.09;
       positions[i * 6] = p.north - dz * half;
       positions[i * 6 + 1] = lift;
       positions[i * 6 + 2] = p.east + dx * half;
@@ -304,7 +308,7 @@ export function createScene(host: HTMLElement): SceneHandle {
           side: THREE.DoubleSide,
           depthWrite: false,
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.72,
         });
       const air = new THREE.Mesh(new THREE.BufferGeometry(), mat());
       const ground = new THREE.Mesh(new THREE.BufferGeometry(), mat());
@@ -387,13 +391,24 @@ export function createScene(host: HTMLElement): SceneHandle {
   }
 
   function frameChase() {
+    if (chaseWide) {
+      const b = trajectoryBounds();
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = Math.max(1.4, (Math.max(b.minY, 0) + b.maxY) / 2);
+      const cz = (b.minZ + b.maxZ) / 2;
+      const span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ, b.maxY, 8);
+      const dist = Math.max(9, span * 0.72) * zoom;
+      desired.set(cx - dist * 0.85, cy + dist * 0.38, cz + dist * 0.42);
+      lookTarget.set(cx, Math.max(1, cy * 0.55), cz);
+      return;
+    }
     const back = bodyX.clone();
     back.y = THREE.MathUtils.clamp(back.y, -0.25, 0.45);
     if (back.lengthSq() < 0.05) back.set(1, 0, 0);
     back.normalize();
-    const dist = 5.2 * zoom;
+    const dist = 2.6 * zoom;
     desired.copy(gliderPos).addScaledVector(back, -dist);
-    desired.y = Math.max(gliderPos.y + 2.1 * Math.sqrt(zoom), 1.6);
+    desired.y = Math.max(gliderPos.y + 1.15 * Math.sqrt(zoom), 1.35);
     lookTarget.copy(gliderPos);
   }
 
@@ -490,6 +505,10 @@ export function createScene(host: HTMLElement): SceneHandle {
       snap = true;
     },
     setVenue,
+    setChaseWide(wide) {
+      chaseWide = wide;
+      snap = true;
+    },
     render,
     dispose() {
       clearTrails();

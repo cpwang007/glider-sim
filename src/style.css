@@ -94,7 +94,7 @@ h1 {
   touch-action: none;
 }
 
-.hud, .cam, .result {
+.hud, .cam {
   position: absolute;
   z-index: 2;
 }
@@ -141,14 +141,24 @@ h1 {
 }
 
 .result {
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
+  position: relative;
   background: var(--paper);
   border-radius: 16px;
-  padding: 12px 14px;
+  padding: 10px 52px 10px 12px;
   box-shadow: var(--shadow);
   border-left: 6px solid var(--teal);
+}
+.result .dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: #f3efe4;
+  cursor: pointer;
+  font-weight: 700;
 }
 
 .result.good { border-left-color: var(--good); }
@@ -178,6 +188,22 @@ h1 {
 }
 
 .intro { margin: 0 0 12px; line-height: 1.45; color: var(--muted); font-size: 0.95rem; }
+
+.tabs { display: none; gap: 8px; margin: 0 0 10px; }
+.tabs button {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f7f3ea;
+  cursor: pointer;
+  font-weight: 700;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--teal);
+  color: white;
+  border-color: var(--teal);
+}
 
 .slider-group h3 {
   margin: 12px 0 8px;
@@ -325,7 +351,7 @@ input[type="range"] {
 .reset-exp {
   border: 0;
   cursor: pointer;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 999px;
   background: #9f1239;
@@ -360,13 +386,48 @@ details p { line-height: 1.45; }
 
 @media (max-width: 900px) {
   .layout {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
     height: auto;
     min-height: 0;
   }
-  .stage { height: 52vh; min-height: 280px; flex: none; }
-  .table-wrap { max-height: 200px; }
-  h1 { font-size: 1.4rem; }
-  .hud { grid-template-columns: repeat(2, minmax(90px, 1fr)); }
-  .panel { max-height: none; }
+  .view-col { display: contents; }
+  .stage {
+    order: 1;
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    height: 46vh;
+    min-height: 220px;
+    flex: none;
+  }
+  .result { order: 2; }
+  .panel { order: 3; max-height: none; }
+  .compare { order: 4; }
+  .tabs { display: flex; }
+  .panel.show-launch .aircraft-block { display: none; }
+  .panel.show-aircraft .launch-block { display: none; }
+  .table-wrap { max-height: 240px; }
+  h1 { font-size: 1.35rem; }
+  .hud {
+    top: auto;
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .hud b { font-size: 0.82rem; }
+  .hud small { display: none; }
+  .cam { top: 8px; right: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 46%; }
+  .cam button { padding: 6px 10px; }
+  .intro { font-size: 0.85rem; }
+  .stats .stat-time b { font-size: 1.25rem; }
+  .result p {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
 }

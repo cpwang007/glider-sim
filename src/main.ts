@@ -155,6 +155,8 @@ const state = {
   optProgress: null as OptimizeProgress | null,
   nextId: 1,
   dropped: 0,
+  tab: 'launch' as 'aircraft' | 'launch',
+  resultOpen: true,
 };
 
 app.innerHTML = `
@@ -174,8 +176,8 @@ app.innerHTML = `
           <button type="button" data-cam="side"></button>
           <button type="button" id="fitView"></button>
         </div>
-        <div class="result" id="result" hidden></div>
       </div>
+      <div class="result" id="result" hidden></div>
       <section class="compare">
         <div class="compare-head">
           <h2 data-k="tableTitle"></h2>
@@ -203,16 +205,20 @@ app.innerHTML = `
     <aside class="panel">
       <button class="launch" type="button" id="launch"></button>
       <p class="intro" data-k="intro"></p>
-      <section class="slider-group">
+      <div class="tabs" role="tablist">
+        <button type="button" data-tab="aircraft" data-k="groupAircraft"></button>
+        <button type="button" data-tab="launch" data-k="groupLaunch"></button>
+      </div>
+      <section class="slider-group aircraft-block">
         <h3 data-k="groupAircraft"></h3>
         <div id="sliders-aircraft"></div>
       </section>
-      <div class="chord" id="chord" title="">
+      <div class="chord aircraft-block" id="chord" title="">
         <i class="ac" style="left:25%"></i>
         <i class="cg" id="cgMark" style="left:33%"></i>
       </div>
-      <p class="hint" id="cgMm"></p>
-      <section class="slider-group">
+      <p class="hint aircraft-block" id="cgMm"></p>
+      <section class="slider-group launch-block">
         <h3 data-k="groupLaunch"></h3>
         <label class="ceiling"><strong data-k="ceiling"></strong><select id="ceiling"></select></label>
         <div id="sliders-launch"></div>
@@ -300,6 +306,7 @@ function applyText() {
   paintLaunchButton();
   paintOptWhy();
   if (state.optProgress) showOptimizeProgress(state.optProgress);
+  paintTabs();
   for (const spec of SLIDERS) refreshSlider(spec.id);
   paintHud(currentSample());
   paintResult();
@@ -313,6 +320,16 @@ function paintChord() {
   mark.style.left = `${cg}%`;
   const mm = ((cg / 100) * chordMm).toFixed(0);
   document.querySelector('#cgMm')!.textContent = `${t(state.lang, 'cgMark')} · ${t(state.lang, 'mmFromLe', { mm })} · ${t(state.lang, 'acMark')}`;
+}
+
+function paintTabs() {
+  const panel = document.querySelector('.panel')!;
+  panel.classList.toggle('show-aircraft', state.tab === 'aircraft');
+  panel.classList.toggle('show-launch', state.tab === 'launch');
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
+    const on = btn.dataset.tab === state.tab;
+    btn.setAttribute('aria-pressed', String(on));
+  }
 }
 
 function paintLaunchButton() {
@@ -391,7 +408,7 @@ function hintText(result: SimResult): string {
 function paintResult() {
   const box = document.querySelector<HTMLDivElement>('#result')!;
   const flight = state.flights[state.active];
-  if (!flight || state.playing) {
+  if (!flight || state.playing || !state.resultOpen) {
     box.hidden = true;
     return;
   }
@@ -407,6 +424,7 @@ function paintResult() {
     r.wallHits > 0 ? `<p class="flag">${t(state.lang, 'wallHit', { n: r.wallHits })}</p>` : '',
   ].join('');
   box.innerHTML = `
+    <button class="dismiss" type="button" data-dismiss="result">${t(state.lang, 'hideResult')}</button>
     <div class="stats">
       <div class="stat-time"><span>${t(state.lang, 'time')}</span><b>${timeText}</b></div>
       <div><span>${t(state.lang, 'distance')}</span><b>${r.distance.toFixed(1)} m</b></div>
@@ -628,6 +646,7 @@ function onSlider(id: SliderSpec['id'], value: number) {
     syncGliderMesh();
   }
   if (!state.playing) {
+    scene.setChaseWide(false);
     const sample = previewLaunch(inputsFromSliders());
     showPose(sample);
     scene.snapCamera();
@@ -728,6 +747,8 @@ function launch(options?: { optimized?: boolean }) {
   state.active = state.flights.length - 1;
   state.playT = 0;
   state.playing = true;
+  state.resultOpen = true;
+  scene.setChaseWide(false);
   for (const older of state.flights) {
     if (older !== flight) scene.setTrail(older.n, older.color, older.points, older.points.length);
   }
@@ -740,6 +761,7 @@ function launch(options?: { optimized?: boolean }) {
 
 function finishPlayback() {
   state.playing = false;
+  scene.setChaseWide(true);
   const flight = state.flights[state.active];
   if (flight) scene.setTrail(flight.n, flight.color, flight.points, flight.points.length);
   paintLaunchButton();
@@ -788,6 +810,18 @@ document.querySelector('.panel')!.addEventListener('click', (event) => {
   paintChord();
 });
 
+document.querySelector('.tabs')!.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
+  if (!btn?.dataset.tab) return;
+  state.tab = btn.dataset.tab === 'aircraft' ? 'aircraft' : 'launch';
+  paintTabs();
+});
+document.querySelector('#result')!.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest('[data-dismiss]');
+  if (!btn) return;
+  state.resultOpen = false;
+  paintResult();
+});
 document.querySelector('#ceiling')!.addEventListener('change', (event) => {
   state.ceiling = Number((event.target as HTMLSelectElement).value);
   scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
@@ -817,6 +851,7 @@ document.querySelector('#clear')!.addEventListener('click', () => {
   state.active = -1;
   state.playing = false;
   scene.clearTrails();
+  scene.setChaseWide(false);
   paintLaunchButton();
   paintTable();
   paintResult();
