@@ -64,7 +64,7 @@ Sliders are in two groups, each with a unit and its own reset.
 
 **Optimize launch** keeps the aircraft sliders fixed and searches the three launch sliders (a coarse grid, then Nelder–Mead inside the same limits) in a web worker. A progress line shows the best flight time so far. When the search finishes, those sliders move to the result, the glider flies, and the new table row is marked optimized.
 
-The comparison table sits at the top of the side panel, one row per launch: the run number in that flight’s trajectory color, the five settings, then **flight time (滞空时间)** in large type, distance, and maximum height. The longest flight time is highlighted. **Reset** clears every row and every trajectory so a new set of experiments can start. **Reset sliders** only puts the five controls back to their defaults.
+The comparison table sits directly under the 3D view, the full width of that column. The right panel is only the controls. Each row is one launch: the run number in that flight’s trajectory color, the five settings, then **flight time (滞空时间)** in large type, distance, and maximum height. The longest flight time is highlighted. **Reset** clears every row and every trajectory so a new set of experiments can start. **Reset sliders** only puts the five controls back to their defaults.
 
 After each flight the card leads with flight time, then distance, maximum height, and the speed when the band goes slack. During flight the HUD shows speed, wing angle of attack, altitude, and lift and drag in gram-force (so they can be compared with the 6.5 g weight) and in newtons.
 

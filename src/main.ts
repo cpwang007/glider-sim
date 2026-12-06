@@ -163,16 +163,16 @@ app.innerHTML = `
     <button class="lang" type="button" data-action="lang"></button>
   </header>
   <div class="layout">
-    <div class="stage" id="stage">
-      <div class="hud" id="hud"></div>
-      <div class="cam">
-        <button type="button" data-cam="chase"></button>
-        <button type="button" data-cam="side"></button>
-        <button type="button" id="fitView"></button>
+    <div class="view-col">
+      <div class="stage" id="stage">
+        <div class="hud" id="hud"></div>
+        <div class="cam">
+          <button type="button" data-cam="chase"></button>
+          <button type="button" data-cam="side"></button>
+          <button type="button" id="fitView"></button>
+        </div>
+        <div class="result" id="result" hidden></div>
       </div>
-      <div class="result" id="result" hidden></div>
-    </div>
-    <aside class="panel">
       <section class="compare">
         <div class="compare-head">
           <h2 data-k="tableTitle"></h2>
@@ -195,6 +195,8 @@ app.innerHTML = `
           </table>
         </div>
       </section>
+    </div>
+    <aside class="panel">
       <button class="launch" type="button" id="launch"></button>
       <p class="intro" data-k="intro"></p>
       <section class="slider-group">
