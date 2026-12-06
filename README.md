@@ -1,2 +1,175 @@
-# glider-sim
-Elastic launch glider flight simulator for middle school students
+# 弹射滑翔机实验室 / Catapult Glider Lab
+
+A static site for middle-school students (about 11–14) in the spirit of a Science Olympiad flight event. You set the center of gravity, the wing-to-tail angle, the launch angle, and how far the rubber band is stretched, then watch a small glider climb, pull over, and glide. Bad trims stall, porpoise, loop, or dive. Flights stay on screen so they can be compared.
+
+The page is Chinese by default, with an English toggle. There is no backend. `npm run build` writes a `dist/` folder that can be hosted on GitHub Pages as-is.
+
+Expected site: **https://cpwang007.github.io/glider-sim/**
+
+## Run locally
+
+You need Node.js 20 or newer.
+
+```bash
+npm install
+npm test
+npm run dev
+```
+
+Open the URL Vite prints (usually http://localhost:5173/). `npm run build` typechecks, bundles into `dist/`, and `npm run preview` serves that folder.
+
+Asset URLs are relative (`base: './'` in `vite.config.ts`), so the same build works at the site root and under the project path `/glider-sim/`.
+
+## Tests
+
+```bash
+npm test
+```
+
+Vitest covers the rubber-band force and energy, the lift curve through stall, induced drag, static stability ahead of and behind the neutral point, and a few full flights: a sensible trim, energy loss after the band goes slack, faster launches from more stretch, a dive from too little decalage, and a stall or loop from an aft center of gravity or a very steep launch.
+
+## Deploy to GitHub Pages
+
+Pushes to `main` run [`.github/workflows/pages.yml`](.github/workflows/pages.yml). The workflow installs dependencies, runs the tests, builds `dist/`, and deploys it with the official Pages actions. It calls `actions/configure-pages@v5` with `enablement: true` so a repository that does not yet have Pages is switched on with **Source: GitHub Actions**.
+
+GitHub’s own action says that first-time enablement cannot use the default `GITHUB_TOKEN`. It needs either:
+
+- a personal access token with the `repo` scope (or Pages write), stored as a secret and passed to the step as `token`, or
+- a GitHub App token with `administration:write` and `pages:write`.
+
+Until one of those is available, an admin turns Pages on once:
+
+1. Open the repository **Settings → Pages**.
+2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
+
+After that, every push to `main` deploys with the workflow’s `GITHUB_TOKEN` (`pages: write` and `id-token: write`). No other setting is required. The public URL is https://cpwang007.github.io/glider-sim/ .
+
+## What the screen is doing
+
+Four sliders, each with a unit and a reset:
+
+1. **Center of gravity** — percent of wing chord from the leading edge (also shown in millimetres).
+2. **Wing-to-tail angle (decalage)** — wing incidence minus horizontal-tail incidence. The tail chord is the body reference, so this is how much the wing is tilted up relative to the tail.
+3. **Launch angle** — fuselage elevation above the horizon when the band is released.
+4. **Rubber stretch** — extension past the band’s resting length.
+
+After each flight the card shows distance from the launch point, flight time, maximum height, and the speed at the moment the band goes slack. Older paths stay in different colors. **Clear paths** removes them. During flight the HUD shows speed, wing angle of attack, altitude, and lift and drag in gram-force (so they can be compared with the 6.5 g weight) and in newtons.
+
+The chase camera follows the glider. **Side** looks at it from the east so pitch and the turn are easier to see. The ground has a 1 m grid and posts every 5 m.
+
+The hint under the numbers is chosen from the simulated motion, not from the slider positions alone: a recovered glide, a brief mush at the top of the zoom, a loop, a stall, porpoising, a dive, or a short sinking flight.
+
+## Physics model
+
+The glider is a rigid body in three dimensions. The integrator is fixed-step classical Runge–Kutta (RK4) with Δt = 1 ms, for at most 18 s, and stops when the center of gravity reaches the ground on the way down. Samples for the drawing and the HUD are kept every 20 ms.
+
+### Frames
+
+- **NED world:** x north (downrange), y east, z down. Altitude is −z. Gravity is +9.80665 m/s² on the down axis.
+- **Body:** x forward out the nose, y out the right wing, z down. Quaternion attitude maps body vectors into NED. Body rates are p (roll right), q (pitch nose-up), r (yaw nose-right).
+- Air is still. Density ρ = 1.225 kg/m³. Kinematic viscosity ν = 1.51×10⁻⁵ m²/s, so a 6 m/s glide on the 5.8 cm chord is about Re 23,000, and a 16 m/s launch is about Re 60,000.
+
+Translation is integrated in NED. Rotation uses Euler’s equation with a diagonal inertia tensor, I α = M − ω × (I ω).
+
+### The default glider
+
+A rectangular balsa/foam catapult glider, not a contest indoor duration model (those are often nearer 3 g and are thrown more gently). Light wing loading is what lets it slow down at the top of the zoom and then glide.
+
+| | |
+| --- | --- |
+| Mass | 6.5 g (55% wing, 25% fuselage, 20% tail, used only to build the inertia) |
+| Wing | span 27 cm, chord 5.8 cm, area 157 cm², aspect ratio 4.66 |
+| Wing aerodynamic center | 25% chord |
+| Horizontal tail | area 35 cm², span 11 cm, chord 3.2 cm, 16 cm behind the wing aerodynamic center |
+| Vertical tail | area 15 cm², 1.2 cm above the centerline |
+| Neutral point | about 54% chord at the default geometry (see below) |
+| Default CG | 33% chord, so the static margin is about 21% of the chord |
+| Dihedral | 7°, fixed |
+| Rudder | 0.45° of trailing-edge right, fixed, so the glide turns and the path is visible in 3D |
+| Hook | 25 mm ahead of the CG, on the centerline (no vertical offset, so the band itself does not pitch the nose) |
+| Hand | the anchor is 1.55 m above the ground |
+
+Pitch inertia is dominated by the tail mass at the tail arm: Iyy is a few ×10⁻⁵ kg·m². Roll inertia is the wing mass spread across the span.
+
+The neutral-point estimate used for the static-margin readout is
+
+h_n = 0.25 + V_h (a_t / a_w) (1 − dε/dα) η
+
+with tail volume V_h = S_t ℓ_t / (S c), tail efficiency η = 0.9, and dε/dα taken from the downwash slope below. It ignores fuselage moments, so the flight dynamics use the component build-up, not this formula. A unit test checks the sign: nose-down moment grows with angle of attack when the CG is ahead of this neutral point, and the slope reverses when the CG is behind it.
+
+### Lift, drag, and stall
+
+Each surface uses a finite-wing lift slope
+
+a = a_0 / (1 + a_0 / (π AR e))
+
+with a two-dimensional slope a_0 = 4.5 /rad on the wing (4.2 on the tail, 3.6 on the fin), reduced further at low Reynolds number by the factor clamp(0.70 + 0.30 Re/60000, 0.70, 1.02). Below stall,
+
+C_L = C_L0 + a(Re) α
+
+The wing’s C_L0 is 0.03 (a nearly flat plate with a little camber). Stall begins near +13° and −8°. Over the next 0.28 rad the curve blends, with a smoothstep, into a separated shape C_L ≈ 1.05 sin(2α). The blend is deliberately gradual: a thin low-Re section mushes more than it snaps, and a hard break made the zoom pitch the nose through the ground before a glide could start.
+
+Profile drag is C_d0 = C_d,base + C_Re / √Re (wing 0.011 + 1.8/√Re). Induced drag is C_L² / (π AR e) with Oswald efficiency 0.80 on the wing. Separation adds a stall bump. A fuselage term uses an equivalent flat-plate area of 1.6 cm², opposed to the full velocity.
+
+In body axes, with α the angle of the local airflow in the x–z plane,
+
+X = q S (C_L sin α − C_D cos α),  Z = q S (−C_L cos α − C_D sin α)
+
+so positive lift pushes the surface toward the pilot’s “up,” and drag opposes the in-plane wind. The same idea, turned on its side, gives the fin’s side force. Dynamic pressure uses the local speed, including the η factor (1 on the wing, 0.9 on the tail and fin).
+
+### Moments, tail, and downwash
+
+Wing and tail forces are applied at their aerodynamic centers, so a CG ahead of the wing’s quarter-chord gets a nose-down moment from positive wing lift. The wing also carries a small nose-down couple about its aerodynamic center, C_m,ac = −0.015, from camber.
+
+The angle of attack of each surface is taken from the velocity at that point, v_cg + ω × r, plus the surface incidence. The tail therefore feels pitch rate: nose-up q adds a downward flow at the tail, increases tail lift, and pitches the nose back down. That is the main pitch damping. Downwash at the tail is
+
+ε = 1.7 C_L,wing / (π AR)
+
+which is the far-wake result (about twice the wing’s induced angle) with a 0.85 factor because the tail is not infinitely far downstream. ε is subtracted from the tail’s angle of attack.
+
+On top of the tail’s rate damping, the wing is given a pitch-damping derivative C_m,q = −10 (moment coefficient per unit of q c / 2V). A textbook wing is closer to −1 or −2; the tail already supplies the larger share through the local-flow calculation above. The extra wing term is there so the short-period motion after the zoom settles into the glide instead of dropping the nose through the floor on the first phugoid half-cycle. It is the least standard number in the model, and it is called out here for that reason.
+
+Dihedral does not come from a strip integration. A roll moment C_lβ = −Γ a_w × 0.28 multiplies sideslip, and roll damping is C_lp = −0.45 on the usual pb/2V. The fin’s own force and moment provide the weathercock stability and the yaw damping. The small fixed rudder is what starts the turn.
+
+### Rubber launch
+
+The band is an incompressible neo-Hookean strip, without hysteresis:
+
+λ = L / L_0,  F = μ (λ − λ⁻²) for L > L_0, else 0
+
+L_0 = 11 cm and μ = 3.15 N. Stored energy from the resting length out to a stretch s is
+
+E = μ L_0 (λ²/2 + 1/λ − 3/2)
+
+A unit test checks that this matches a numerical integral of F. The default 18 cm stretch stores a little over 1 J and, after aerodynamic drag during the stroke, leaves the 6.5 g glider at about **16 m/s**. Longer stretches in the slider reach the low-to-mid 20s of m/s; the longest stretches go faster than that and usually stall or loop, which is the point of the slider.
+
+The glider starts at rest, nose aimed at the anchor along the launch angle, pulled back by L_0 + stretch. The force is applied at the hook until the hook-to-anchor distance falls to L_0. The band does not reattach. The anchor stays fixed 1.55 m above the origin.
+
+### What a sensible flight does
+
+With the defaults the band releases near 16 m/s at 16° above the horizon. The nose climbs (flight-path angle into the 30s of degrees), the glider slows to a few metres per second near 7 m high, the wing stalls for a fraction of a second at the top, and then the path shallows into a glide near 7 m/s and about −15°, covering roughly 20 m in a bit over 4 s. The hint calls that out as a good flight that mushed at the top. Less wing angle, or a slightly flatter launch, shortens that mush. Too little wing angle, or a CG that is far forward, never builds the climb and is labeled a dive. Too much wing angle, a CG near 55% chord, or a launch around 60–70° stalls hard or loops.
+
+Mechanical energy (kinetic plus gravitational, rotation omitted because it is tiny) does not increase after the band goes slack. A unit test checks that, which catches a sign error in lift or drag.
+
+### Adding a slider later
+
+`ControlInputs` already accepts optional `dihedral`, `rudder`, `mass`, `wingArea`, and `wingSpan`. `buildAircraft` uses them. To put one on the page, add an entry to the `SLIDERS` array in `src/main.ts` and a pair of strings in `src/i18n.ts`. The integrator does not need a new code path.
+
+## Assumptions and limits
+
+- No wind, no ground effect, no aeroelastic twist, no rubber hysteresis.
+- Rectangular wing and tail. One aerodynamic center per surface, not a vortex lattice.
+- The stall curve and C_m,q are shaped so a classroom launch can transition; they are low-Re-plausible, not a fit to one particular airfoil test.
+- Lateral dynamics are a real fin plus two stability derivatives (dihedral and roll damping), not a full strip theory of the wing.
+- The drawn glider is to scale in planform. Wing thickness is exaggerated slightly so the attitude reads on a screen. The wing panels show the 7° dihedral and the decalage.
+- A flight that is still airborne at 18 s is stopped so the page stays responsive.
+
+## 给老师和同学
+
+默认是中文。右上角可以换成英文。
+
+四个旋钮分别是重心（从前缘算起的弦长百分比）、机翼比尾翼多翘起的角度、发射仰角，和皮筋比原长多拉出的长度。发射之后，画面上会留下这一次的距离、时间和最高点。多飞几次，彩色轨迹会叠在一起。
+
+飞得好的时候，它会爬升、在最高点附近改平，然后滑翔。重心太后或机翼角度太大，容易失速、上下晃，甚至翻跟头。重心太前或机翼角度太小，会一头扎下去。皮筋拉得越长，出手越快，大约从每秒十几米到二十多米。
+
+升力和阻力用「克力」（gf）标出来，是为了跟飞机自己的重量（6.5 克）比较：滑翔时升力大约等于重量，发射时升力比重量大好几倍，所以飞机会拐弯向上。
