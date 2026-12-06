@@ -5,7 +5,7 @@ import { MAX_TIME, previewLaunch, simulate, type SimResult } from './sim/simulat
 import { describeOptimum, type OptimizeProgress, type OptimizeResult, type OptimumNote } from './sim/optimize';
 import { eventScore, judgeChallenges, scatterInputs, settingsKey, trimAdvice } from './sim/coach';
 import { t, type Key, type Lang } from './i18n';
-import { createScene, type CamMode, type TrailPoint } from './scene';
+import type { CamMode, TrailPoint } from './scene';
 
 interface SliderSpec {
   id: 'cg' | 'decalage' | 'tail' | 'rudder' | 'dihedral' | 'launch' | 'stretch' | 'bank';
@@ -166,6 +166,9 @@ const state = {
   scoreN: 2,
   scatter: false,
   repeatSummary: null as { mean: number; spread: number } | null,
+  level: 'beginner' as 'beginner' | 'advanced',
+  hintDismissed: false,
+  sort: 'order' as 'order' | 'time' | 'dist' | 'height',
 };
 
 app.innerHTML = `
@@ -174,7 +177,10 @@ app.innerHTML = `
       <h1 data-k="title"></h1>
       <p class="sub" data-k="subtitle"></p>
     </div>
-    <button class="lang" type="button" data-action="lang"></button>
+    <div class="header-actions">
+      <button class="level" type="button" id="level"></button>
+      <button class="lang" type="button" data-action="lang"></button>
+    </div>
   </header>
   <div class="layout">
     <div class="view-col">
@@ -187,10 +193,26 @@ app.innerHTML = `
         </div>
       </div>
       <div class="result" id="result" hidden></div>
+      <div class="replay" id="replay" hidden>
+        <button type="button" id="playPause"></button>
+        <button type="button" data-rate="0.25">0.25×</button>
+        <button type="button" data-rate="0.5">0.5×</button>
+        <button type="button" data-rate="1">1×</button>
+        <button type="button" data-rate="2">2×</button>
+        <input id="scrub" type="range" min="0" max="1000" step="1" value="0" />
+      </div>
       <section class="compare">
         <div class="compare-head">
           <h2 data-k="tableTitle"></h2>
           <button class="reset-exp" type="button" id="clear" data-k="clear"></button>
+        </div>
+        <div class="tools">
+          <button type="button" data-sort="order" data-k="sortOrder"></button>
+          <button type="button" data-sort="time" data-k="sortTime"></button>
+          <button type="button" data-sort="dist" data-k="sortDist"></button>
+          <button type="button" data-sort="height" data-k="sortHeight"></button>
+          <button type="button" id="copyCsv" data-k="copyCsv"></button>
+          <button type="button" id="exportCsv" data-k="exportCsv"></button>
         </div>
         <p class="table-key" data-k="tableKey"></p>
         <p class="showing" id="showing" hidden></p>
@@ -212,6 +234,10 @@ app.innerHTML = `
       </section>
     </div>
     <aside class="panel">
+      <div class="try" id="tryCard">
+        <p data-k="tryThis"></p>
+        <button type="button" id="dismissTry" data-k="tryDismiss"></button>
+      </div>
       <button class="launch" type="button" id="launch"></button>
       <p class="intro" data-k="intro"></p>
       <div class="tabs" role="tablist">
@@ -262,6 +288,7 @@ app.innerHTML = `
 `;
 
 const stage = document.querySelector<HTMLDivElement>('#stage')!;
+const { createScene } = await import('./scene');
 const scene = createScene(stage);
 const chordMm = 58;
 
@@ -329,6 +356,8 @@ function applyText() {
   if (state.optProgress) showOptimizeProgress(state.optProgress);
   paintTabs();
   paintCoach();
+  paintLevel();
+  paintReplay();
   for (const spec of SLIDERS) refreshSlider(spec.id);
   paintHud(currentSample());
   paintResult();
@@ -469,6 +498,93 @@ function signed(value: number, digits: number, suffix: string): string {
   return `${value > 0 ? '+' : ''}${text}${suffix}`;
 }
 
+const STORE_KEY = 'glider-lab';
+
+function saveSettings() {
+  localStorage.setItem(
+    STORE_KEY,
+    JSON.stringify({
+      values: state.values,
+      ceiling: state.ceiling,
+      level: state.level,
+      scoreN: state.scoreN,
+      scatter: state.scatter,
+      hint: state.hintDismissed,
+    }),
+  );
+}
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw) as {
+      values?: Partial<Record<SliderSpec['id'], number>>;
+      ceiling?: number;
+      level?: string;
+      scoreN?: number;
+      scatter?: boolean;
+      hint?: boolean;
+    };
+    if (data.values) {
+      for (const spec of SLIDERS) {
+        const value = data.values[spec.id];
+        if (typeof value === 'number' && value >= spec.min && value <= spec.max) state.values[spec.id] = value;
+      }
+    }
+    if (data.ceiling === 0 || data.ceiling === 7 || data.ceiling === 9 || data.ceiling === 12) state.ceiling = data.ceiling;
+    if (data.level === 'beginner' || data.level === 'advanced') state.level = data.level;
+    if (typeof data.scoreN === 'number') state.scoreN = Math.min(6, Math.max(1, Math.round(data.scoreN)));
+    if (typeof data.scatter === 'boolean') state.scatter = data.scatter;
+    if (data.hint === true) state.hintDismissed = true;
+  } catch {
+    /* keep defaults */
+  }
+}
+
+function paintLevel() {
+  document.querySelector('.panel')!.classList.toggle('beginner', state.level === 'beginner');
+  const card = document.querySelector<HTMLElement>('#tryCard')!;
+  card.hidden = state.hintDismissed;
+  const level = document.querySelector('#level')!;
+  level.textContent = t(state.lang, state.level === 'beginner' ? 'beginner' : 'advanced');
+  for (const spec of SLIDERS) {
+    const tick = document.querySelector<HTMLElement>(`[data-tick="${spec.id}"]`);
+    if (!tick) continue;
+    const pct = ((spec.fromDefault(DEFAULT_INPUTS) - spec.min) / (spec.max - spec.min)) * 100;
+    tick.style.left = `${pct}%`;
+  }
+}
+
+function paintReplay() {
+  const bar = document.querySelector<HTMLElement>('#replay')!;
+  const flight = state.flights[state.active];
+  bar.hidden = !flight;
+  const button = document.querySelector('#playPause')!;
+  button.textContent = state.playing ? t(state.lang, 'pause') : t(state.lang, 'play');
+  for (const rate of document.querySelectorAll<HTMLButtonElement>('[data-rate]')) {
+    rate.setAttribute('aria-pressed', String(Number(rate.dataset.rate) === state.rate));
+  }
+  const scrub = document.querySelector<HTMLInputElement>('#scrub');
+  if (flight && scrub && document.activeElement !== scrub) {
+    const max = Math.max(flight.result.flightTime, 0.01);
+    scrub.value = String(Math.round((1000 * Math.min(state.playT, max)) / max));
+    scrub.setAttribute('aria-label', t(state.lang, 'scrub'));
+    scrub.setAttribute('aria-valuetext', `${Math.min(state.playT, flight.result.flightTime).toFixed(1)} s`);
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-sort]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.sort === state.sort));
+  }
+}
+
+function orderedFlights(): Flight[] {
+  const rows = [...state.flights];
+  if (state.sort === 'time') rows.sort((a, b) => b.result.flightTime - a.result.flightTime);
+  if (state.sort === 'dist') rows.sort((a, b) => b.result.distance - a.result.distance);
+  if (state.sort === 'height') rows.sort((a, b) => b.result.maxHeight - a.result.maxHeight);
+  return rows;
+}
+
 function settingsCell(inputs: ControlInputs): string {
   const cg = (inputs.cgFraction * 100).toFixed(0);
   const dec = (inputs.decalage / DEG).toFixed(1);
@@ -478,7 +594,19 @@ function settingsCell(inputs: ControlInputs): string {
   const ang = (inputs.launchAngle / DEG).toFixed(0);
   const stretch = (inputs.stretch * 100).toFixed(0);
   const bank = signed((inputs.bankAngle ?? 0) / DEG, 0, '°');
-  return `<span class="set-a">${cg}% · ${dec}° · ${tail} mm · ${rudder} · ${dihedral}°</span><span class="set-l">${ang}° · ${stretch} cm · ${bank}</span>`;
+  const ceiling = inputs.ceilingM && inputs.ceilingM > 0 ? `${inputs.ceilingM} m` : t(state.lang, 'ceilingNone');
+  const row = (label: string, value: string) => `<dt>${label}</dt><dd>${value}</dd>`;
+  return `<details><summary>${cg}% · ${dec}° · ${ang}° · ${stretch} cm</summary><dl>
+    ${row(t(state.lang, 'cg'), `${cg}%`)}
+    ${row(t(state.lang, 'decalage'), `${dec}°`)}
+    ${row(t(state.lang, 'tail'), `${tail} mm`)}
+    ${row(t(state.lang, 'rudder'), rudder)}
+    ${row(t(state.lang, 'dihedral'), `${dihedral}°`)}
+    ${row(t(state.lang, 'launch'), `${ang}°`)}
+    ${row(t(state.lang, 'stretch'), `${stretch} cm`)}
+    ${row(t(state.lang, 'bank'), bank)}
+    ${row(t(state.lang, 'ceiling'), ceiling)}
+  </dl></details>`;
 }
 
 function paintTable() {
@@ -492,17 +620,19 @@ function paintTable() {
   showing.hidden = state.dropped === 0;
   showing.textContent = state.dropped ? t(state.lang, 'showingLatest', { n: state.flights.length }) : '';
   const best = state.flights.reduce((m, f) => Math.max(m, f.result.flightTime), 0);
-  body.innerHTML = state.flights
+  const active = state.flights[state.active];
+  body.innerHTML = orderedFlights()
     .map((f) => {
       const r = f.result;
       const isBest = state.flights.length > 0 && Math.abs(r.flightTime - best) < 0.05;
       const timeCell = r.stillAirborne ? `&gt;${Math.round(MAX_TIME)}` : r.flightTime.toFixed(1);
-      return `<tr class="${isBest ? 'best' : ''}">
+      return `<tr class="${isBest ? 'best' : ''} ${active === f ? 'active' : ''}" data-n="${f.n}">
         <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${t(state.lang, 'optimizedTag')}</em>` : ''}${f.handToss ? `<em class="opt-tag">${t(state.lang, 'trimTag')}</em>` : ''}</td>
         <td class="settings">${settingsCell(f.inputs)}</td>
         <td class="time">${timeCell}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
         <td>${r.distance.toFixed(1)}</td>
         <td>${r.maxHeight.toFixed(1)}</td>
+        <td class="row-actions"><button type="button" data-restore="${f.n}">${t(state.lang, 'restore')}</button><button type="button" data-delete="${f.n}">${t(state.lang, 'deleteRow')}</button></td>
       </tr>`;
     })
     .join('');
@@ -511,7 +641,7 @@ function paintTable() {
 function currentSample(): Sample | null {
   const flight = state.flights[state.active];
   if (!flight) return previewLaunch(inputsFromSliders());
-  return sampleAt(flight.result.samples, state.playing ? state.playT : flight.result.flightTime);
+  return sampleAt(flight.result.samples, state.playT);
 }
 
 function sampleAt(samples: Sample[], time: number): Sample {
@@ -599,7 +729,10 @@ function sliderHtml(spec: SliderSpec): string {
         <button class="icon-btn" type="button" data-reset="${spec.id}"></button>
       </header>
       <p class="hint"></p>
-      <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${state.values[spec.id]}" data-input="${spec.id}" />
+      <div class="range">
+        <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${state.values[spec.id]}" data-input="${spec.id}" />
+        <i class="tick" data-tick="${spec.id}"></i>
+      </div>
       ${extra}
     </label>`;
 }
@@ -669,6 +802,7 @@ function refreshSlider(id: SliderSpec['id']) {
 function onSlider(id: SliderSpec['id'], value: number) {
   state.values[id] = value;
   refreshSlider(id);
+  saveSettings();
   if (id === 'cg' || id === 'decalage' || id === 'tail' || id === 'rudder' || id === 'dihedral') {
     if (id === 'cg') paintChord();
     syncGliderMesh();
@@ -834,6 +968,7 @@ function playFlight(flight: Flight) {
     if (older !== flight) scene.setTrail(older.n, older.color, older.points, older.points.length);
   }
   scene.setTrail(flight.n, flight.color, flight.points, 1);
+  scene.emphasize(flight.n);
   syncGliderMesh();
   paintLaunchButton();
   paintTable();
@@ -891,12 +1026,15 @@ function frame(now: number) {
       if (state.playT >= flight.result.flightTime) finishPlayback();
     }
   }
+  paintReplay();
   scene.render();
   requestAnimationFrame(frame);
 }
 
+loadSettings();
 buildSliders();
 applyText();
+scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
 syncGliderMesh();
 showPose(previewLaunch(inputsFromSliders()));
 scene.snapCamera();
@@ -931,22 +1069,185 @@ document.querySelector('#result')!.addEventListener('click', (event) => {
 });
 document.querySelector('#ceiling')!.addEventListener('change', (event) => {
   state.ceiling = Number((event.target as HTMLSelectElement).value);
+  saveSettings();
   scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
   if (!state.playing) {
     showPose(previewLaunch(inputsFromSliders()));
     scene.snapCamera();
   }
 });
+function showFlightAt(flight: Flight, time: number) {
+  state.playT = Math.max(0, Math.min(time, flight.result.flightTime));
+  const sample = sampleAt(flight.result.samples, state.playT);
+  showPose(sample);
+  const count = flight.result.samples.filter((s) => s.t <= state.playT).length;
+  scene.setTrail(flight.n, flight.color, flight.points, Math.max(1, count));
+  scene.emphasize(flight.n);
+}
+
+function replayFlight(n: number) {
+  const index = state.flights.findIndex((flight) => flight.n === n);
+  if (index < 0 || state.optimizing) return;
+  state.active = index;
+  state.playing = true;
+  state.resultOpen = false;
+  scene.setChaseWide(false);
+  showFlightAt(state.flights[index]!, 0);
+  paintLaunchButton();
+  paintTable();
+  paintResult();
+}
+
+function restoreFlight(n: number) {
+  const flight = state.history.find((item) => item.n === n) ?? state.flights.find((item) => item.n === n);
+  if (!flight) return;
+  for (const spec of SLIDERS) {
+    state.values[spec.id] = spec.fromDefault(flight.inputs);
+  }
+  state.ceiling = flight.inputs.ceilingM && flight.inputs.ceilingM > 0 ? flight.inputs.ceilingM : 0;
+  for (const spec of SLIDERS) refreshSlider(spec.id);
+  paintCeiling();
+  scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
+  paintChord();
+  syncGliderMesh();
+  saveSettings();
+  if (!state.playing) {
+    scene.setChaseWide(false);
+    showPose(previewLaunch(inputsFromSliders()));
+    scene.snapCamera();
+  }
+}
+
+function deleteFlight(n: number) {
+  state.flights = state.flights.filter((flight) => flight.n !== n);
+  state.history = state.history.filter((flight) => flight.n !== n);
+  state.attemptTimes = state.history.map((flight) => flight.result.flightTime);
+  if (state.flights[state.active]?.n === n || state.active >= state.flights.length) {
+    state.active = state.flights.length - 1;
+    state.playing = false;
+  }
+  scene.clearTrails();
+  for (const older of state.flights) scene.setTrail(older.n, older.color, older.points, older.points.length);
+  const active = state.flights[state.active];
+  scene.emphasize(active ? active.n : null);
+  paintLaunchButton();
+  paintTable();
+  paintResult();
+  paintCoach();
+}
+
+function csvText(): string {
+  const header = ['n', 'time_s', 'distance_m', 'height_m', 'cg_pct', 'decalage_deg', 'tail_mm', 'rudder_deg', 'dihedral_deg', 'angle_deg', 'stretch_cm', 'bank_deg', 'ceiling_m'];
+  const lines = state.flights.map((flight) => {
+    const i = flight.inputs;
+    const r = flight.result;
+    return [
+      flight.n,
+      r.flightTime.toFixed(2),
+      r.distance.toFixed(2),
+      r.maxHeight.toFixed(2),
+      (i.cgFraction * 100).toFixed(1),
+      (i.decalage / DEG).toFixed(1),
+      ((i.tailHeight ?? 0) * 1000).toFixed(0),
+      ((i.rudder ?? 0) / DEG).toFixed(1),
+      ((i.dihedral ?? 0) / DEG).toFixed(1),
+      (i.launchAngle / DEG).toFixed(1),
+      (i.stretch * 100).toFixed(1),
+      ((i.bankAngle ?? 0) / DEG).toFixed(1),
+      i.ceilingM ?? 0,
+    ].join(',');
+  });
+  return [header.join(','), ...lines].join('\n');
+}
+
+async function shareCsv(copy: boolean) {
+  const text = csvText();
+  if (copy && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(text);
+      document.querySelector('#copyCsv')!.textContent = t(state.lang, 'copied');
+      return;
+    } catch {
+      /* fall through to a download */
+    }
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'glider-flights.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 document.querySelector('#launch')!.addEventListener('click', () => launch());
 document.querySelector('#trimTest')!.addEventListener('click', () => launch({ handToss: true }));
 document.querySelector('#repeat5')!.addEventListener('click', () => repeatFive());
 document.querySelector('#scatter')!.addEventListener('change', (event) => {
   state.scatter = (event.target as HTMLInputElement).checked;
+  saveSettings();
 });
 document.querySelector('#scoreN')!.addEventListener('change', (event) => {
   const n = Math.round(Number((event.target as HTMLInputElement).value));
   state.scoreN = Math.min(6, Math.max(1, Number.isFinite(n) ? n : 2));
+  saveSettings();
   paintCoach();
+});
+document.querySelector('#level')!.addEventListener('click', () => {
+  state.level = state.level === 'beginner' ? 'advanced' : 'beginner';
+  saveSettings();
+  paintLevel();
+});
+document.querySelector('#dismissTry')!.addEventListener('click', () => {
+  state.hintDismissed = true;
+  saveSettings();
+  paintLevel();
+});
+document.querySelector('#playPause')!.addEventListener('click', () => {
+  const flight = state.flights[state.active];
+  if (!flight) return;
+  if (!state.playing && state.playT >= flight.result.flightTime - 0.02) state.playT = 0;
+  state.playing = !state.playing;
+  if (state.playing) scene.setChaseWide(false);
+  paintLaunchButton();
+});
+document.querySelector('.replay')!.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-rate]');
+  if (!btn?.dataset.rate) return;
+  state.rate = Number(btn.dataset.rate);
+  paintReplay();
+});
+document.querySelector('#scrub')!.addEventListener('input', (event) => {
+  const flight = state.flights[state.active];
+  if (!flight) return;
+  state.playing = false;
+  const fraction = Number((event.target as HTMLInputElement).value) / 1000;
+  showFlightAt(flight, fraction * flight.result.flightTime);
+  paintLaunchButton();
+});
+document.querySelector('.tools')!.addEventListener('click', (event) => {
+  const sort = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-sort]');
+  if (!sort?.dataset.sort) return;
+  state.sort = sort.dataset.sort as typeof state.sort;
+  paintTable();
+  paintReplay();
+});
+document.querySelector('#copyCsv')!.addEventListener('click', () => shareCsv(true));
+document.querySelector('#exportCsv')!.addEventListener('click', () => shareCsv(false));
+document.querySelector('#compareBody')!.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  const restore = target.closest<HTMLElement>('[data-restore]');
+  const remove = target.closest<HTMLElement>('[data-delete]');
+  if (restore?.dataset.restore) {
+    restoreFlight(Number(restore.dataset.restore));
+    return;
+  }
+  if (remove?.dataset.delete) {
+    deleteFlight(Number(remove.dataset.delete));
+    return;
+  }
+  if (target.closest('details, button, a')) return;
+  const row = target.closest<HTMLElement>('tr[data-n]');
+  if (row?.dataset.n) replayFlight(Number(row.dataset.n));
 });
 document.querySelector('#optimize')!.addEventListener('click', () => startOptimize());
 document.querySelector('#resetAll')!.addEventListener('click', () => {

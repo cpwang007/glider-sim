@@ -25,6 +25,7 @@ export interface SceneHandle {
   setVenue: (ceilingM: number | null) => void;
   /** After landing, the chase camera steps back so the trail does not fill the frame. */
   setChaseWide: (wide: boolean) => void;
+  emphasize: (id: number | null) => void;
   render: () => void;
   dispose: () => void;
 }
@@ -508,6 +509,14 @@ export function createScene(host: HTMLElement): SceneHandle {
     setChaseWide(wide) {
       chaseWide = wide;
       snap = true;
+    },
+    emphasize(id) {
+      for (const [key, pair] of trails) {
+        const opacity = id === null || key === id ? 0.92 : 0.22;
+        for (const mesh of [pair.air, pair.ground]) {
+          (mesh.material as THREE.MeshBasicMaterial).opacity = opacity;
+        }
+      }
     },
     render,
     dispose() {
