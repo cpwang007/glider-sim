@@ -30,6 +30,7 @@ export interface SceneHandle {
   /** After landing, the chase camera steps back so the trail does not fill the frame. */
   setChaseWide: (wide: boolean) => void;
   emphasize: (id: number | null) => void;
+  highlight: (part: 'wing' | 'tail' | 'fin' | 'nose' | 'wingtail' | null) => void;
   render: () => void;
   dispose: () => void;
 }
@@ -226,6 +227,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     const right = new THREE.Group();
     right.rotation.x = -spec.dihedral;
     const rightWing = new THREE.Mesh(new THREE.BoxGeometry(spec.chord, thick, spec.span / 2), wood);
+    rightWing.userData.part = 'wing';
     rightWing.position.set(wingX, 0, spec.span / 4);
     right.add(rightWing);
     const tip = new THREE.Mesh(new THREE.BoxGeometry(spec.chord * 0.35, thick * 1.4, 0.012), tipMat);
@@ -236,6 +238,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     const left = new THREE.Group();
     left.rotation.x = spec.dihedral;
     const leftWing = new THREE.Mesh(new THREE.BoxGeometry(spec.chord, thick, spec.span / 2), wood);
+    leftWing.userData.part = 'wing';
     leftWing.position.set(wingX, 0, -spec.span / 4);
     left.add(leftWing);
     left.rotation.z = (spec.wingIncidence ?? spec.decalage) - (spec.wingWarp ?? 0) / 2;
@@ -244,18 +247,28 @@ export function createScene(host: HTMLElement): SceneHandle {
     const tailEnd = spec.tailX - spec.tailChord * 0.4;
     const fuseLen = noseX - tailEnd;
     const fuse = new THREE.Mesh(new THREE.BoxGeometry(fuseLen, 0.01, 0.012), woodDark);
+    fuse.userData.part = 'nose';
     fuse.position.set((noseX + tailEnd) / 2, 0, 0);
 
     const hStab = new THREE.Mesh(
       new THREE.BoxGeometry(spec.tailChord, thick * 0.8, spec.tailSpan),
       wood,
     );
+    hStab.userData.part = 'tail';
     hStab.position.set(spec.tailX, spec.tailHeight, 0);
     hStab.rotation.x = spec.stabTilt ?? 0;
     const vStab = new THREE.Mesh(new THREE.BoxGeometry(spec.tailChord * 0.85, 0.055, thick), finMat);
+    vStab.userData.part = 'fin';
     vStab.position.set(spec.tailX, spec.tailHeight + 0.03, 0);
     vStab.rotation.y = -spec.rudder;
 
+    for (const mesh of [rightWing, leftWing, tip, fuse, hStab, vStab]) {
+      mesh.material = (mesh.material as THREE.MeshLambertMaterial).clone();
+    }
+    wood.dispose();
+    woodDark.dispose();
+    finMat.dispose();
+    tipMat.dispose();
     glider.add(fuse, left, right, hStab, vStab);
   }
 
@@ -513,6 +526,22 @@ export function createScene(host: HTMLElement): SceneHandle {
     setChaseWide(wide) {
       chaseWide = wide;
       snap = true;
+    },
+    highlight(part) {
+      const wood = new THREE.Color(0xe3c48a);
+      const woodDark = new THREE.Color(0xc49a62);
+      const fin = new THREE.Color(0xd4533c);
+      const hot = new THREE.Color(0x2a6fdb);
+      glider.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mat = mesh.material as THREE.MeshLambertMaterial;
+        const kind = mesh.userData.part as string | undefined;
+        const base = kind === 'fin' ? fin : kind === 'nose' ? woodDark : wood;
+        const on =
+          part === 'wingtail' ? kind === 'wing' || kind === 'tail' : !!part && kind === part;
+        mat.color.copy(base).lerp(hot, on ? 0.72 : 0);
+      });
     },
     emphasize(id) {
       for (const [key, pair] of trails) {

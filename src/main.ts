@@ -6,6 +6,7 @@ import { describeOptimum, type OptimizeProgress, type OptimizeResult, type Optim
 import { eventScore, judgeChallenges, scatterInputs, settingsKey, trimAdvice } from './sim/coach';
 import { t, type Key, type Lang } from './i18n';
 import { cameraMode, type CamMode, type TrailPoint } from './scene';
+import { INFO_IDS, infoCopy, infoDiagram, infoPart, type InfoId } from './info';
 
 interface SliderSpec {
   id:
@@ -261,6 +262,7 @@ const state = {
   level: 'beginner' as 'beginner' | 'advanced',
   hintDismissed: false,
   sort: 'order' as 'order' | 'time' | 'dist' | 'height',
+  info: null as InfoId | null,
 };
 
 app.innerHTML = `
@@ -321,7 +323,7 @@ app.innerHTML = `
           <p class="readout" id="massReadout"></p>
         </section>
         <section class="tab-page launch-block">
-          <label class="ceiling"><strong data-k="ceiling"></strong><select id="ceiling"></select></label>
+          <div class="ceiling"><strong data-k="ceiling"></strong><button type="button" class="info-btn" data-info="ceiling"></button><select id="ceiling"></select></div>
           <div id="sliders-launch" class="slider-grid"></div>
           <div id="optProgress" hidden>
             <div class="opt-bar"><i id="optFill"></i></div>
@@ -379,7 +381,15 @@ app.innerHTML = `
         <tbody id="compareBody"></tbody>
       </table>
     </div>
-  </section>
+    </section>
+  <div id="infoPop" class="info-pop" hidden role="dialog" aria-modal="false">
+    <button type="button" class="info-close" data-info-close></button>
+    <strong id="infoTitle"></strong>
+    <div id="infoFig"></div>
+    <p id="infoWhat"></p>
+    <p id="infoMore"></p>
+    <p id="infoTip"></p>
+  </div>
 `;
 
 const stage = document.querySelector<HTMLDivElement>('#stage')!;
@@ -423,6 +433,66 @@ function paintOptWhy() {
   el.textContent = bits.join(' ');
 }
 
+function infoValue(id: InfoId): number {
+  if (id === 'ceiling') return state.ceiling;
+  return state.values[id];
+}
+
+function paintInfo() {
+  const pop = document.querySelector<HTMLElement>('#infoPop')!;
+  if (!state.info) {
+    pop.hidden = true;
+    scene.highlight(null);
+    return;
+  }
+  const copy = infoCopy(state.lang, state.info);
+  document.querySelector('#infoTitle')!.textContent = t(state.lang, state.info);
+  document.querySelector('#infoFig')!.innerHTML = infoDiagram(state.info, infoValue(state.info));
+  document.querySelector('#infoWhat')!.textContent = copy.what;
+  document.querySelector('#infoMore')!.textContent = copy.more;
+  document.querySelector('#infoTip')!.textContent = copy.tip;
+  const close = document.querySelector<HTMLButtonElement>('.info-close')!;
+  close.textContent = '×';
+  close.setAttribute('aria-label', t(state.lang, 'infoClose'));
+  pop.hidden = false;
+  scene.highlight(infoPart(state.info));
+}
+
+function placeInfo(anchor: HTMLElement) {
+  const pop = document.querySelector<HTMLElement>('#infoPop')!;
+  const row = anchor.closest<HTMLElement>('.slider, .ceiling') ?? anchor;
+  const rect = row.getBoundingClientRect();
+  const width = pop.offsetWidth;
+  const height = pop.offsetHeight;
+  let left = rect.left - width - 16;
+  let top = Math.max(8, Math.min(rect.top, window.innerHeight - height - 8));
+  const covers = left < 8 || left + width > rect.left - 8;
+  if (covers) {
+    left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    top = rect.top - height - 12;
+    if (top < 8) top = Math.min(window.innerHeight - height - 8, rect.bottom + 12);
+  }
+  pop.style.left = `${left}px`;
+  pop.style.top = `${Math.max(8, top)}px`;
+}
+
+function openInfo(id: InfoId, anchor: HTMLElement) {
+  if (state.info === id) {
+    state.info = null;
+    paintInfo();
+    return;
+  }
+  state.info = id;
+  paintInfo();
+  placeInfo(anchor);
+}
+
+function closeInfo() {
+  if (!state.info) return;
+  state.info = null;
+  paintInfo();
+}
+
 function applyText() {
   document.documentElement.lang = state.lang;
   document.title = t(state.lang, 'title');
@@ -441,7 +511,15 @@ function applyText() {
     block.title = hint;
     block.querySelector<HTMLButtonElement>('.icon-btn')!.setAttribute('aria-label', t(state.lang, 'resetOne'));
     block.querySelector<HTMLButtonElement>('.icon-btn')!.textContent = '↺';
+    const info = block.querySelector<HTMLButtonElement>('[data-info]');
+    if (info) info.setAttribute('aria-label', t(state.lang, 'infoAbout', { name: t(state.lang, spec.id) }));
   }
+  for (const info of document.querySelectorAll<HTMLButtonElement>('[data-info]')) {
+    info.textContent = 'i';
+    const id = info.dataset.info as InfoId;
+    if (INFO_IDS.includes(id)) info.setAttribute('aria-label', t(state.lang, 'infoAbout', { name: t(state.lang, id) }));
+  }
+  if (state.info) paintInfo();
   document.querySelector<HTMLButtonElement>('[data-cam="chase"]')!.textContent = t(state.lang, 'chase');
   document.querySelector<HTMLButtonElement>('[data-cam="side"]')!.textContent = t(state.lang, 'side');
   document.querySelector('#resetAll')!.textContent = t(state.lang, 'resetAll');
@@ -842,9 +920,9 @@ function sliderHtml(spec: SliderSpec): string {
         ? '<p class="readout" id="rudderReadout"></p>'
         : '';
   return `
-    <label class="slider" data-slider="${spec.id}">
+    <div class="slider" data-slider="${spec.id}">
       <header>
-        <strong></strong>
+        <span class="name"><strong></strong><button type="button" class="info-btn" data-info="${spec.id}"></button></span>
         <span class="val" data-val="${spec.id}"></span>
         <button class="icon-btn" type="button" data-reset="${spec.id}"></button>
       </header>
@@ -854,7 +932,7 @@ function sliderHtml(spec: SliderSpec): string {
         <i class="tick" data-tick="${spec.id}"></i>
       </div>
       ${extra}
-    </label>`;
+    </div>`;
 }
 
 function buildSliders() {
@@ -939,6 +1017,7 @@ function refreshSlider(id: SliderSpec['id']) {
   if (id === 'dihedral') input.title = t(state.lang, 'dihedralHint');
   if (id === 'cg') paintMargin();
   if (id === 'rudder') paintRudder();
+  if (state.info === id) paintInfo();
 }
 
 function onSlider(id: SliderSpec['id'], value: number) {
@@ -1190,6 +1269,13 @@ document.querySelector('.panel')!.addEventListener('input', (event) => {
 });
 
 document.querySelector('.panel')!.addEventListener('click', (event) => {
+  const info = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-info]');
+  if (info?.dataset.info && INFO_IDS.includes(info.dataset.info as InfoId)) {
+    event.preventDefault();
+    event.stopPropagation();
+    openInfo(info.dataset.info as InfoId, info);
+    return;
+  }
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-reset]');
   if (!btn?.dataset.reset) return;
   const id = btn.dataset.reset as SliderSpec['id'];
@@ -1214,6 +1300,7 @@ document.querySelector('#result')!.addEventListener('click', (event) => {
 });
 document.querySelector('#ceiling')!.addEventListener('change', (event) => {
   state.ceiling = Number((event.target as HTMLSelectElement).value);
+  if (state.info === 'ceiling') paintInfo();
   saveSettings();
   scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
   if (!state.playing) {
@@ -1447,7 +1534,20 @@ document.querySelector('[data-action="lang"]')!.addEventListener('click', () => 
   applyText();
 });
 
+document.querySelector('#infoPop')!.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('[data-info-close]')) closeInfo();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!state.info) return;
+  const target = event.target as HTMLElement;
+  if (target.closest('#infoPop') || target.closest('[data-info]')) return;
+  closeInfo();
+});
 window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape') {
+    closeInfo();
+    return;
+  }
   if (event.code !== 'Space' || event.repeat) return;
   const target = event.target as HTMLElement | null;
   const tag = target?.tagName;
