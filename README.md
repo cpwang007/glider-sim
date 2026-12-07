@@ -68,7 +68,7 @@ The comparison table sits directly under the 3D view, the full width of that col
 
 After each flight the card leads with flight time, then distance, maximum height, and the speed when the band goes slack. During flight the HUD shows speed, wing angle of attack, altitude, and lift and drag in gram-force (so they can be compared with the 6.5 g weight) and in newtons.
 
-The chase camera follows the glider. **Side** looks from the east and frames every trajectory currently drawn — the launch, the top of the climb, the glide to the ground, and banked paths that curve off the straight line — with a margin so the result card does not cover the landing. The mouse wheel and a two-finger pinch zoom that view; **Fit view** puts the zoom back to the framed path. The ground has a 1 m grid and posts every 5 m.
+The chase camera follows the glider. **Side** looks from the east and frames every trajectory currently drawn — the launch, the top of the climb, the glide to the ground, and banked paths that curve off the straight line. The mouse wheel and a two-finger pinch zoom either view. The ground has a 1 m grid and posts every 5 m.
 
 The hint under the numbers is chosen from the simulated motion: a recovered glide, a brief mush at the top of the zoom, a curving banked launch, a spiral dive, a loop, a stall, porpoising, a dive, or a short sinking flight.
 
@@ -190,7 +190,7 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 
 第一次打开是英文。右上角可以换成中文，选过之后会记住。
 
-旋钮分成两组。飞机参数：重心、机翼相对尾翼的角度、尾翼高度差（正值表示尾翼比机翼高）、方向舵偏角（正值向右拐）、上反角。发射参数：天花板（无 / 7 m / 9 m / 12 m，默认 9 m 体育馆）、仰角、皮筋拉伸（最长 26 cm）、发射倾斜角（正值表示右机翼较低）。自动优化发射会固定飞机参数，在这个范围内搜索滞空时间，撞到天花板或墙会扣分，所以它不会一味拉最长。搜完会用一句话说明它为什么停在这个拉伸，然后自动飞一次，并在表里标成「优化」。对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。清空记录会清掉表和轨迹；恢复默认参数只把旋钮拨回去。右上角可以在入门和进阶之间切换，入门先藏起尾翼高度、方向舵和上反角。上次的旋钮会留在这台电脑上。飞完可以暂停、变速、拖动回放，点表格一行会重放那一次。侧面镜头会把整段轨迹收进画面，滚轮或双指可以缩放，适合画面会回到全貌。
+旋钮分成两组。飞机参数：重心、机翼相对尾翼的角度、尾翼高度差（正值表示尾翼比机翼高）、方向舵偏角（正值向右拐）、上反角。发射参数：天花板（无 / 7 m / 9 m / 12 m，默认 9 m 体育馆）、仰角、皮筋拉伸（最长 26 cm）、发射倾斜角（正值表示右机翼较低）。自动优化发射会固定飞机参数，在这个范围内搜索滞空时间，撞到天花板或墙会扣分，所以它不会一味拉最长。搜完会用一句话说明它为什么停在这个拉伸，然后自动飞一次，并在表里标成「优化」。对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。清空记录会清掉表和轨迹；恢复默认参数只把旋钮拨回去。右上角可以在入门和进阶之间切换，入门先藏起尾翼高度、方向舵和上反角。上次的旋钮会留在这台电脑上。飞完可以暂停、变速、拖动回放，点表格一行会重放那一次。侧面镜头会把整段轨迹收进画面，滚轮或双指可以缩放。
 
 默认大约飞 11 秒，最高大约 7 米，滑翔速度大约 4 米/秒，下沉大约 0.5 米/秒。调好发射可以到大约 17 秒，并且不撞 9 米的天花板。配平试飞是不拉皮筋、从大约 2 米、大约 4 米/秒的手掷，用来看失速、下扎、螺旋还是正常滑翔，并给出一个旋钮建议。挑战有通过/还没，计分是最好的几次相加（默认 2 次），这是简化规则，要对照本年度 Science Olympiad。发射可以加一点散布，连飞 5 次会给出平均和相差。飞得久但翻了一个跟头，不算失败。重心太后或机翼角度太大，容易失速、上下晃，甚至翻跟头。重心太前或机翼角度太小，会很快掉下去。皮筋拉得越长，出手越快，大约从每秒十米出头到不到二十米。
 

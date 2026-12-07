@@ -6,6 +6,11 @@ import { GYM_HALF_WIDTH, GYM_LENGTH } from './sim/simulate';
 
 export type CamMode = 'chase' | 'side';
 
+/** Chase is the default. A removed "fit" mode, or any other saved value, uses chase. */
+export function cameraMode(saved: string | null | undefined): CamMode {
+  return saved === 'side' || saved === 'chase' ? saved : 'chase';
+}
+
 export interface TrailPoint {
   north: number;
   east: number;
@@ -21,7 +26,6 @@ export interface SceneHandle {
   clearTrails: () => void;
   setCamera: (mode: CamMode) => void;
   snapCamera: () => void;
-  fitView: () => void;
   setVenue: (ceilingM: number | null) => void;
   /** After landing, the chase camera steps back so the trail does not fill the frame. */
   setChaseWide: (wide: boolean) => void;
@@ -499,10 +503,6 @@ export function createScene(host: HTMLElement): SceneHandle {
       snap = true;
     },
     snapCamera() {
-      snap = true;
-    },
-    fitView() {
-      zoom = 1;
       snap = true;
     },
     setVenue,

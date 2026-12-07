@@ -5,7 +5,7 @@ import { MAX_TIME, previewLaunch, simulate, type SimResult } from './sim/simulat
 import { describeOptimum, type OptimizeProgress, type OptimizeResult, type OptimumNote } from './sim/optimize';
 import { eventScore, judgeChallenges, scatterInputs, settingsKey, trimAdvice } from './sim/coach';
 import { t, type Key, type Lang } from './i18n';
-import type { CamMode, TrailPoint } from './scene';
+import { cameraMode, type CamMode, type TrailPoint } from './scene';
 
 interface SliderSpec {
   id: 'cg' | 'decalage' | 'tail' | 'rudder' | 'dihedral' | 'launch' | 'stretch' | 'bank';
@@ -189,7 +189,6 @@ app.innerHTML = `
         <div class="cam">
           <button type="button" data-cam="chase"></button>
           <button type="button" data-cam="side"></button>
-          <button type="button" id="fitView"></button>
         </div>
       </div>
       <div class="result" id="result" hidden></div>
@@ -347,7 +346,6 @@ function applyText() {
   }
   document.querySelector<HTMLButtonElement>('[data-cam="chase"]')!.textContent = t(state.lang, 'chase');
   document.querySelector<HTMLButtonElement>('[data-cam="side"]')!.textContent = t(state.lang, 'side');
-  document.querySelector('#fitView')!.textContent = t(state.lang, 'fit');
   document.querySelector('#resetAll')!.textContent = t(state.lang, 'resetAll');
   scene.setLanguage(state.lang);
   paintCeiling();
@@ -515,31 +513,38 @@ function saveSettings() {
 }
 
 function loadSettings() {
+  let savedCam: string | null = localStorage.getItem('glider-cam');
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return;
-    const data = JSON.parse(raw) as {
-      values?: Partial<Record<SliderSpec['id'], number>>;
-      ceiling?: number;
-      level?: string;
-      scoreN?: number;
-      scatter?: boolean;
-      hint?: boolean;
-    };
-    if (data.values) {
-      for (const spec of SLIDERS) {
-        const value = data.values[spec.id];
-        if (typeof value === 'number' && value >= spec.min && value <= spec.max) state.values[spec.id] = value;
+    if (raw) {
+      const data = JSON.parse(raw) as {
+        values?: Partial<Record<SliderSpec['id'], number>>;
+        ceiling?: number;
+        level?: string;
+        scoreN?: number;
+        scatter?: boolean;
+        hint?: boolean;
+        cam?: unknown;
+        camera?: unknown;
+      };
+      if (data.values) {
+        for (const spec of SLIDERS) {
+          const value = data.values[spec.id];
+          if (typeof value === 'number' && value >= spec.min && value <= spec.max) state.values[spec.id] = value;
+        }
       }
+      if (data.ceiling === 0 || data.ceiling === 7 || data.ceiling === 9 || data.ceiling === 12) state.ceiling = data.ceiling;
+      if (data.level === 'beginner' || data.level === 'advanced') state.level = data.level;
+      if (typeof data.scoreN === 'number') state.scoreN = Math.min(6, Math.max(1, Math.round(data.scoreN)));
+      if (typeof data.scatter === 'boolean') state.scatter = data.scatter;
+      if (data.hint === true) state.hintDismissed = true;
+      if (typeof data.cam === 'string') savedCam = data.cam;
+      else if (typeof data.camera === 'string') savedCam = data.camera;
     }
-    if (data.ceiling === 0 || data.ceiling === 7 || data.ceiling === 9 || data.ceiling === 12) state.ceiling = data.ceiling;
-    if (data.level === 'beginner' || data.level === 'advanced') state.level = data.level;
-    if (typeof data.scoreN === 'number') state.scoreN = Math.min(6, Math.max(1, Math.round(data.scoreN)));
-    if (typeof data.scatter === 'boolean') state.scatter = data.scatter;
-    if (data.hint === true) state.hintDismissed = true;
   } catch {
     /* keep defaults */
   }
+  state.cam = cameraMode(savedCam);
 }
 
 function paintLevel() {
@@ -1032,6 +1037,7 @@ function frame(now: number) {
 }
 
 loadSettings();
+scene.setCamera(state.cam);
 buildSliders();
 applyText();
 scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
@@ -1280,9 +1286,6 @@ document.querySelector('#clear')!.addEventListener('click', () => {
   syncGliderMesh();
   showPose(previewLaunch(inputsFromSliders()));
   scene.snapCamera();
-});
-document.querySelector('#fitView')!.addEventListener('click', () => {
-  scene.fitView();
 });
 document.querySelector('.cam')!.addEventListener('click', (event) => {
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-cam]');
