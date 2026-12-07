@@ -45,6 +45,9 @@ export interface GliderSpec {
   dihedral: number;
   tailHeight: number;
   rudder: number;
+  wingIncidence?: number;
+  stabTilt?: number;
+  wingWarp?: number;
 }
 
 const MAX_PTS = 1200;
@@ -228,14 +231,14 @@ export function createScene(host: HTMLElement): SceneHandle {
     const tip = new THREE.Mesh(new THREE.BoxGeometry(spec.chord * 0.35, thick * 1.4, 0.012), tipMat);
     tip.position.set(wingX + spec.chord * 0.15, 0, spec.span / 2 - 0.008);
     right.add(tip);
-    right.rotation.z = spec.decalage;
+    right.rotation.z = (spec.wingIncidence ?? spec.decalage) + (spec.wingWarp ?? 0) / 2;
 
     const left = new THREE.Group();
     left.rotation.x = spec.dihedral;
     const leftWing = new THREE.Mesh(new THREE.BoxGeometry(spec.chord, thick, spec.span / 2), wood);
     leftWing.position.set(wingX, 0, -spec.span / 4);
     left.add(leftWing);
-    left.rotation.z = spec.decalage;
+    left.rotation.z = (spec.wingIncidence ?? spec.decalage) - (spec.wingWarp ?? 0) / 2;
 
     const noseX = spec.cgFraction * spec.chord + 0.02;
     const tailEnd = spec.tailX - spec.tailChord * 0.4;
@@ -248,6 +251,7 @@ export function createScene(host: HTMLElement): SceneHandle {
       wood,
     );
     hStab.position.set(spec.tailX, spec.tailHeight, 0);
+    hStab.rotation.x = spec.stabTilt ?? 0;
     const vStab = new THREE.Mesh(new THREE.BoxGeometry(spec.tailChord * 0.85, 0.055, thick), finMat);
     vStab.position.set(spec.tailX, spec.tailHeight + 0.03, 0);
     vStab.rotation.y = -spec.rudder;

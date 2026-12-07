@@ -36,6 +36,18 @@ export interface ControlInputs {
   dihedral?: number;
   /** Gym ceiling in meters. Null or 0 means outdoor, no ceiling. */
   ceilingM?: number | null;
+  /** Horizontal stabilizer roll, radians. Positive lowers the right side. */
+  stabTilt?: number;
+  /** Right-wing incidence minus left-wing incidence, radians. Positive washes in the right wing. */
+  wingWarp?: number;
+  /** Wing incidence relative to the fuselage, radians. Defaults to the decalage, so the tail stays at 0. */
+  wingIncidence?: number;
+  /** Nose ballast, kilograms. The CG slider is the airframe CG; ballast shifts it forward. */
+  ballast?: number;
+  /** Tail moment arm as a fraction of the 16 cm default. */
+  tailArmScale?: number;
+  /** Horizontal stabilizer area as a fraction of the 35 cm² default. */
+  tailAreaScale?: number;
   /** Optional overrides for later sliders. */
   mass?: number;
   wingArea?: number;
@@ -73,9 +85,20 @@ export interface Aircraft {
   rubber: RubberSpec;
   chord: number;
   span: number;
+  /** Resolved CG after ballast and tail-mass changes, fraction of chord. */
   cgFraction: number;
+  /** CG slider value, before ballast and tail-mass shifts. */
+  airframeCg: number;
   decalage: number;
-  /** Fraction of chord, aerodynamic center ahead of the CG is negative x in the usual h coordinate. */
+  wingIncidence: number;
+  stabTilt: number;
+  wingWarp: number;
+  ballast: number;
+  tailArm: number;
+  tailArea: number;
+  /** Vh = S_t ℓ_t / (S c). */
+  tailVolume: number;
+  /** Fraction of chord. Uses the resolved CG. */
   staticMargin: number;
   neutralPoint: number;
 }
@@ -90,6 +113,11 @@ export const DEFAULT_INPUTS: ControlInputs = {
   rudder: 0.5 * DEG,
   dihedral: 7 * DEG,
   ceilingM: 9,
+  stabTilt: 0,
+  wingWarp: 0,
+  ballast: 0,
+  tailArmScale: 1,
+  tailAreaScale: 1,
 };
 
 /** How much of the wing's downwash still reaches a tail this far above the wing. */
@@ -117,6 +145,7 @@ export function wakeFactor(tailHeight: number, span: number): number {
 
 const WING_SPAN = 0.27;
 const WING_CHORD = 0.058;
+export const BASE_MASS = 0.0065;
 const TAIL_ARM = 0.16;
 const TAIL_AREA = 0.0035;
 const TAIL_SPAN = 0.11;
@@ -139,9 +168,15 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
   const span = inputs.wingSpan ?? WING_SPAN;
   const area = inputs.wingArea ?? span * WING_CHORD;
   const chord = area / span;
-  const mass = inputs.mass ?? 0.0065;
+  const mass = inputs.mass ?? BASE_MASS;
+  const ballast = Math.max(0, inputs.ballast ?? 0);
+  const armScale = inputs.tailArmScale ?? 1;
+  const areaScale = inputs.tailAreaScale ?? 1;
+  const tailArm = TAIL_ARM * armScale;
+  const tailArea = TAIL_AREA * areaScale;
+  const tailSpan = tailArea / TAIL_CHORD;
   const aspect = (span * span) / area;
-  const tailAspect = (TAIL_SPAN * TAIL_SPAN) / TAIL_AREA;
+  const tailAspect = (tailSpan * tailSpan) / tailArea;
   const vAspect = (VTAIL_SPAN * VTAIL_SPAN) / VTAIL_AREA;
   const clAlphaWing = finiteWingLiftSlope(4.5, aspect, 0.92);
   const clAlphaTail = finiteWingLiftSlope(4.2, tailAspect, 0.85);
@@ -150,13 +185,25 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
   const rudder = inputs.rudder ?? DEFAULT_INPUTS.rudder!;
   const tailHeight = inputs.tailHeight ?? 0;
   const wake = wakeFactor(tailHeight, span);
-  const cg = inputs.cgFraction;
+  const airframeCg = inputs.cgFraction;
+  const wingIncidence = inputs.wingIncidence ?? inputs.decalage;
+  const tailIncidence = wingIncidence - inputs.decalage;
+  const stabTilt = inputs.stabTilt ?? 0;
+  const wingWarp = inputs.wingWarp ?? 0;
 
-  // Wing AC is at 25% chord. Body +x points at the nose.
-  const wingX = (cg - 0.25) * chord;
-  const tailX = wingX - TAIL_ARM;
+  // Wing AC is at 25% chord, measured from the airframe CG. Body +x points at the nose.
+  const wingX0 = (airframeCg - 0.25) * chord;
+  const tailX0 = wingX0 - tailArm;
+  const mTail0 = mass * 0.2;
+  const dmTail = mTail0 * (areaScale - 1);
+  const xNose = airframeCg * chord + 0.012;
+  const totalMass = mass + dmTail + ballast;
+  const dx = (ballast * xNose + dmTail * tailX0) / totalMass;
+  const wingX = wingX0 - dx;
+  const tailX = tailX0 - dx;
+  const cg = airframeCg - dx / chord;
   const claRatio = clAlphaTail / clAlphaWing;
-  const vh = (TAIL_AREA * TAIL_ARM) / (area * chord);
+  const vh = (tailArea * tailArm) / (area * chord);
   // Far-wake downwash ε ≈ 1.7 Cl / (π AR); dε/dα ≈ 1.7 Clα / (π AR).
   const downwashK = 1.7 / (Math.PI * aspect);
   const deps = downwashK * clAlphaWing;
@@ -168,7 +215,7 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     chord,
     span,
     aspect,
-    incidence: inputs.decalage,
+    incidence: wingIncidence,
     cl0: 0.2,
     clAlpha: clAlphaWing,
     alphaStall: 13 * DEG,
@@ -185,11 +232,11 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
   };
 
   const htail: SurfaceAero = {
-    area: TAIL_AREA,
+    area: tailArea,
     chord: TAIL_CHORD,
-    span: TAIL_SPAN,
+    span: tailSpan,
     aspect: tailAspect,
-    incidence: 0,
+    incidence: tailIncidence,
     cl0: 0,
     clAlpha: clAlphaTail,
     alphaStall: 9 * DEG,
@@ -223,7 +270,7 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
   };
 
   return {
-    mass,
+    mass: totalMass,
     rho: 1.225,
     nu: 1.51e-5,
     gravity: 9.80665,
@@ -233,7 +280,7 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     wingR: { x: wingX, y: 0, z: 0 },
     tailR: { x: tailX, y: 0, z: -tailHeight },
     vtailR: { x: tailX, y: 0, z: -tailHeight - 0.012 },
-    inertia: inertiaOf(mass, span, chord, TAIL_ARM),
+    inertia: inertiaShifted(mass, span, chord, tailArm, dmTail, tailX0, ballast, xNose, dx),
     downwashK,
     dihedral,
     rudder,
@@ -248,10 +295,37 @@ export function buildAircraft(inputs: ControlInputs = DEFAULT_INPUTS): Aircraft 
     chord,
     span,
     cgFraction: cg,
+    airframeCg,
     decalage: inputs.decalage,
+    wingIncidence,
+    stabTilt,
+    wingWarp,
+    ballast,
+    tailArm,
+    tailArea,
+    tailVolume: vh,
     staticMargin,
     neutralPoint,
   };
+}
+
+function inertiaShifted(
+  mass: number,
+  span: number,
+  chord: number,
+  tailArm: number,
+  dmTail: number,
+  tailX0: number,
+  ballast: number,
+  xNose: number,
+  dx: number,
+) {
+  const base = inertiaOf(mass, span, chord, tailArm);
+  if (dmTail === 0 && ballast === 0 && dx === 0) return base;
+  const yy = base.yy + dmTail * tailX0 * tailX0 + (mass + dmTail) * dx * dx + ballast * (xNose - dx) ** 2;
+  const xx = base.xx + dmTail * 0.02 * 0.02;
+  const zz = base.zz + dmTail * tailX0 * tailX0 + (mass + dmTail) * dx * dx + ballast * (xNose - dx) ** 2;
+  return { xx, yy, zz };
 }
 
 export function defaultAircraft(): Aircraft {

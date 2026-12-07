@@ -8,8 +8,22 @@ import { t, type Key, type Lang } from './i18n';
 import { cameraMode, type CamMode, type TrailPoint } from './scene';
 
 interface SliderSpec {
-  id: 'cg' | 'decalage' | 'tail' | 'rudder' | 'dihedral' | 'launch' | 'stretch' | 'bank';
-  group: 'aircraft' | 'launch';
+  id:
+    | 'cg'
+    | 'decalage'
+    | 'tail'
+    | 'rudder'
+    | 'dihedral'
+    | 'stab'
+    | 'warp'
+    | 'wingInc'
+    | 'ballast'
+    | 'tailArm'
+    | 'tailArea'
+    | 'launch'
+    | 'stretch'
+    | 'bank';
+  group: 'aircraft' | 'launch' | 'advanced';
   min: number;
   max: number;
   step: number;
@@ -48,7 +62,7 @@ const SLIDERS: SliderSpec[] = [
   },
   {
     id: 'tail',
-    group: 'aircraft',
+    group: 'advanced',
     min: -30,
     max: 40,
     step: 1,
@@ -61,7 +75,7 @@ const SLIDERS: SliderSpec[] = [
   },
   {
     id: 'rudder',
-    group: 'aircraft',
+    group: 'advanced',
     min: -3,
     max: 3,
     step: 0.1,
@@ -74,7 +88,7 @@ const SLIDERS: SliderSpec[] = [
   },
   {
     id: 'dihedral',
-    group: 'aircraft',
+    group: 'advanced',
     min: 0,
     max: 10,
     step: 0.5,
@@ -84,6 +98,84 @@ const SLIDERS: SliderSpec[] = [
       i.dihedral = v * DEG;
     },
     format: (v) => `${v.toFixed(1)}°`,
+  },
+  {
+    id: 'stab',
+    group: 'advanced',
+    min: -5,
+    max: 5,
+    step: 0.1,
+    unit: '°',
+    fromDefault: (i) => (i.stabTilt ?? 0) / DEG,
+    toInputs: (v, i) => {
+      i.stabTilt = v * DEG;
+    },
+    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`,
+  },
+  {
+    id: 'warp',
+    group: 'advanced',
+    min: -2,
+    max: 2,
+    step: 0.1,
+    unit: '°',
+    fromDefault: (i) => (i.wingWarp ?? 0) / DEG,
+    toInputs: (v, i) => {
+      i.wingWarp = v * DEG;
+    },
+    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`,
+  },
+  {
+    id: 'wingInc',
+    group: 'advanced',
+    min: -2,
+    max: 8,
+    step: 0.1,
+    unit: '°',
+    fromDefault: (i) => (i.wingIncidence ?? i.decalage) / DEG,
+    toInputs: (v, i) => {
+      i.wingIncidence = v * DEG;
+    },
+    format: (v) => `${v.toFixed(1)}°`,
+  },
+  {
+    id: 'ballast',
+    group: 'advanced',
+    min: 0,
+    max: 3,
+    step: 0.1,
+    unit: 'g',
+    fromDefault: (i) => (i.ballast ?? 0) * 1000,
+    toInputs: (v, i) => {
+      i.ballast = v / 1000;
+    },
+    format: (v) => `${v.toFixed(1)} g`,
+  },
+  {
+    id: 'tailArm',
+    group: 'advanced',
+    min: 70,
+    max: 130,
+    step: 1,
+    unit: '%',
+    fromDefault: (i) => (i.tailArmScale ?? 1) * 100,
+    toInputs: (v, i) => {
+      i.tailArmScale = v / 100;
+    },
+    format: (v) => `${v.toFixed(0)}%`,
+  },
+  {
+    id: 'tailArea',
+    group: 'advanced',
+    min: 70,
+    max: 130,
+    step: 1,
+    unit: '%',
+    fromDefault: (i) => (i.tailAreaScale ?? 1) * 100,
+    toInputs: (v, i) => {
+      i.tailAreaScale = v / 100;
+    },
+    format: (v) => `${v.toFixed(0)}%`,
   },
   {
     id: 'launch',
@@ -159,7 +251,7 @@ const state = {
   optProgress: null as OptimizeProgress | null,
   nextId: 1,
   dropped: 0,
-  tab: 'launch' as 'aircraft' | 'launch',
+  tab: 'launch' as 'aircraft' | 'launch' | 'advanced' | 'scene',
   resultOpen: true,
   history: [] as Flight[],
   attemptTimes: [] as number[],
@@ -190,100 +282,104 @@ app.innerHTML = `
           <button type="button" data-cam="chase"></button>
           <button type="button" data-cam="side"></button>
         </div>
+        <div class="result" id="result" hidden></div>
+        <div class="replay" id="replay" hidden>
+          <button type="button" id="playPause"></button>
+          <button type="button" data-rate="0.25">0.25×</button>
+          <button type="button" data-rate="0.5">0.5×</button>
+          <button type="button" data-rate="1">1×</button>
+          <button type="button" data-rate="2">2×</button>
+          <input id="scrub" type="range" min="0" max="1000" step="1" value="0" />
+        </div>
       </div>
-      <div class="result" id="result" hidden></div>
-      <div class="replay" id="replay" hidden>
-        <button type="button" id="playPause"></button>
-        <button type="button" data-rate="0.25">0.25×</button>
-        <button type="button" data-rate="0.5">0.5×</button>
-        <button type="button" data-rate="1">1×</button>
-        <button type="button" data-rate="2">2×</button>
-        <input id="scrub" type="range" min="0" max="1000" step="1" value="0" />
-      </div>
-      <section class="compare">
-        <div class="compare-head">
-          <h2 data-k="tableTitle"></h2>
-          <button class="reset-exp" type="button" id="clear" data-k="clear"></button>
-        </div>
-        <div class="tools">
-          <button type="button" data-sort="order" data-k="sortOrder"></button>
-          <button type="button" data-sort="time" data-k="sortTime"></button>
-          <button type="button" data-sort="dist" data-k="sortDist"></button>
-          <button type="button" data-sort="height" data-k="sortHeight"></button>
-          <button type="button" id="copyCsv" data-k="copyCsv"></button>
-          <button type="button" id="exportCsv" data-k="exportCsv"></button>
-        </div>
-        <p class="table-key" data-k="tableKey"></p>
-        <p class="showing" id="showing" hidden></p>
-        <p class="empty" id="empty"></p>
-        <div class="table-wrap" id="tableWrap" hidden>
-          <table>
-            <thead>
-              <tr>
-                <th data-k="colRun"></th>
-                <th data-k="colSettings"></th>
-                <th class="col-time" data-k="colTime"></th>
-                <th data-k="colDist"></th>
-                <th data-k="colHeight"></th>
-              </tr>
-            </thead>
-            <tbody id="compareBody"></tbody>
-          </table>
-        </div>
-      </section>
     </div>
     <aside class="panel">
       <div class="try" id="tryCard">
         <p data-k="tryThis"></p>
         <button type="button" id="dismissTry" data-k="tryDismiss"></button>
       </div>
-      <button class="launch" type="button" id="launch"></button>
-      <p class="intro" data-k="intro"></p>
+      <div class="toolbar">
+        <button class="launch" type="button" id="launch"></button>
+        <button class="opt-btn" type="button" id="optimize"></button>
+        <button class="secondary" type="button" id="trimTest" data-k="trimTest"></button>
+        <button class="reset-exp" type="button" id="clear" data-k="clear"></button>
+      </div>
       <div class="tabs" role="tablist">
         <button type="button" data-tab="aircraft" data-k="groupAircraft"></button>
         <button type="button" data-tab="launch" data-k="groupLaunch"></button>
+        <button type="button" data-tab="advanced" data-k="groupAdvanced"></button>
+        <button type="button" data-tab="scene" data-k="groupScene"></button>
       </div>
-      <section class="slider-group aircraft-block">
-        <h3 data-k="groupAircraft"></h3>
-        <div id="sliders-aircraft"></div>
-      </section>
-      <div class="chord aircraft-block" id="chord" title="">
-        <i class="ac" style="left:25%"></i>
-        <i class="cg" id="cgMark" style="left:33%"></i>
+      <div class="tab-body">
+        <section class="tab-page aircraft-block">
+          <div id="sliders-aircraft" class="slider-grid"></div>
+          <div class="chord" id="chord" title="">
+            <i class="ac" style="left:25%"></i>
+            <i class="cg" id="cgMark" style="left:33%"></i>
+          </div>
+          <p class="hint" id="cgMm"></p>
+          <p class="readout" id="massReadout"></p>
+        </section>
+        <section class="tab-page launch-block">
+          <label class="ceiling"><strong data-k="ceiling"></strong><select id="ceiling"></select></label>
+          <div id="sliders-launch" class="slider-grid"></div>
+          <div id="optProgress" hidden>
+            <div class="opt-bar"><i id="optFill"></i></div>
+            <p id="optText"></p>
+            <p id="optWhy" class="opt-why"></p>
+          </div>
+        </section>
+        <section class="tab-page advanced-block">
+          <div id="sliders-advanced" class="slider-grid"></div>
+          <p class="readout" id="designReadout"></p>
+        </section>
+        <section class="tab-page scene-block">
+          <label class="scatter"><input id="scatter" type="checkbox" /> <span data-k="scatter"></span></label>
+          <button class="secondary" type="button" id="repeat5" data-k="repeat5"></button>
+          <p id="repeatStats" class="hint"></p>
+          <ul id="challengeList"></ul>
+          <label class="score-n"><span data-k="scoreBefore"></span> <input id="scoreN" type="number" min="1" max="6" step="1" value="2" /> <span data-k="scoreAfter"></span></label>
+          <p class="score-note" data-k="scoreNote"></p>
+          <p id="scoreLine"></p>
+          <button class="text-btn" type="button" id="resetAll"></button>
+          <details>
+            <summary data-k="about"></summary>
+            <p data-k="aboutBody"></p>
+          </details>
+        </section>
       </div>
-      <p class="hint aircraft-block" id="cgMm"></p>
-      <section class="slider-group launch-block">
-        <h3 data-k="groupLaunch"></h3>
-        <label class="ceiling"><strong data-k="ceiling"></strong><select id="ceiling"></select></label>
-        <div id="sliders-launch"></div>
-        <button class="opt-btn" type="button" id="optimize"></button>
-        <div id="optProgress" hidden>
-          <div class="opt-bar"><i id="optFill"></i></div>
-          <p id="optText"></p>
-          <p id="optWhy" class="opt-why"></p>
-        </div>
-      </section>
-      <section class="coach">
-        <h3 data-k="coachTitle"></h3>
-        <button class="secondary" type="button" id="trimTest" data-k="trimTest"></button>
-        <label class="scatter"><input id="scatter" type="checkbox" /> <span data-k="scatter"></span></label>
-        <button class="secondary" type="button" id="repeat5" data-k="repeat5"></button>
-        <p id="repeatStats" class="hint"></p>
-        <h3 data-k="challenges"></h3>
-        <ul id="challengeList"></ul>
-        <label class="score-n"><span data-k="scoreBefore"></span> <input id="scoreN" type="number" min="1" max="6" step="1" value="2" /> <span data-k="scoreAfter"></span></label>
-        <p class="score-note" data-k="scoreNote"></p>
-        <p id="scoreLine"></p>
-      </section>
-      <div class="row">
-        <button class="text-btn" type="button" id="resetAll"></button>
-      </div>
-      <details>
-        <summary data-k="about"></summary>
-        <p data-k="aboutBody"></p>
-      </details>
     </aside>
   </div>
+  <section class="compare">
+    <div class="compare-head">
+      <h2 data-k="tableTitle"></h2>
+    </div>
+    <div class="tools">
+      <button type="button" data-sort="order" data-k="sortOrder"></button>
+      <button type="button" data-sort="time" data-k="sortTime"></button>
+      <button type="button" data-sort="dist" data-k="sortDist"></button>
+      <button type="button" data-sort="height" data-k="sortHeight"></button>
+      <button type="button" id="copyCsv" data-k="copyCsv"></button>
+      <button type="button" id="exportCsv" data-k="exportCsv"></button>
+    </div>
+    <p class="table-key" data-k="tableKey"></p>
+    <p class="showing" id="showing" hidden></p>
+    <p class="empty" id="empty"></p>
+    <div class="table-wrap" id="tableWrap" hidden>
+      <table>
+        <thead>
+          <tr>
+            <th data-k="colRun"></th>
+            <th data-k="colSettings"></th>
+            <th class="col-time" data-k="colTime"></th>
+            <th data-k="colDist"></th>
+            <th data-k="colHeight"></th>
+          </tr>
+        </thead>
+        <tbody id="compareBody"></tbody>
+      </table>
+    </div>
+  </section>
 `;
 
 const stage = document.querySelector<HTMLDivElement>('#stage')!;
@@ -340,7 +436,9 @@ function applyText() {
     const block = document.querySelector<HTMLElement>(`[data-slider="${spec.id}"]`);
     if (!block) continue;
     block.querySelector('strong')!.textContent = t(state.lang, spec.id);
-    block.querySelector('.hint')!.textContent = t(state.lang, `${spec.id}Hint` as Key);
+    const hint = t(state.lang, `${spec.id}Hint` as Key);
+    block.querySelector('.hint')!.textContent = hint;
+    block.title = hint;
     block.querySelector<HTMLButtonElement>('.icon-btn')!.setAttribute('aria-label', t(state.lang, 'resetOne'));
     block.querySelector<HTMLButtonElement>('.icon-btn')!.textContent = '↺';
   }
@@ -372,12 +470,14 @@ function paintChord() {
 }
 
 function paintTabs() {
+  if (state.level === 'beginner' && state.tab === 'advanced') state.tab = 'aircraft';
   const panel = document.querySelector('.panel')!;
-  panel.classList.toggle('show-aircraft', state.tab === 'aircraft');
-  panel.classList.toggle('show-launch', state.tab === 'launch');
+  for (const name of ['aircraft', 'launch', 'advanced', 'scene'] as const) {
+    panel.classList.toggle(`show-${name}`, state.tab === name);
+  }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
-    const on = btn.dataset.tab === state.tab;
-    btn.setAttribute('aria-pressed', String(on));
+    btn.hidden = state.level === 'beginner' && btn.dataset.tab === 'advanced';
+    btn.setAttribute('aria-pressed', String(btn.dataset.tab === state.tab));
   }
 }
 
@@ -611,6 +711,12 @@ function settingsCell(inputs: ControlInputs): string {
     ${row(t(state.lang, 'stretch'), `${stretch} cm`)}
     ${row(t(state.lang, 'bank'), bank)}
     ${row(t(state.lang, 'ceiling'), ceiling)}
+    ${row(t(state.lang, 'stab'), signed((inputs.stabTilt ?? 0) / DEG, 1, '°'))}
+    ${row(t(state.lang, 'warp'), signed((inputs.wingWarp ?? 0) / DEG, 1, '°'))}
+    ${row(t(state.lang, 'wingInc'), `${((inputs.wingIncidence ?? inputs.decalage) / DEG).toFixed(1)}°`)}
+    ${row(t(state.lang, 'ballast'), `${((inputs.ballast ?? 0) * 1000).toFixed(1)} g`)}
+    ${row(t(state.lang, 'tailArm'), `${((inputs.tailArmScale ?? 1) * 100).toFixed(0)}%`)}
+    ${row(t(state.lang, 'tailArea'), `${((inputs.tailAreaScale ?? 1) * 100).toFixed(0)}%`)}
   </dl></details>`;
 }
 
@@ -641,6 +747,12 @@ function paintTable() {
       </tr>`;
     })
     .join('');
+  const row = wrap.querySelector('tbody tr');
+  const head = wrap.querySelector('thead');
+  if (row && head) {
+    const rowH = Math.max(...[...wrap.querySelectorAll('tbody tr')].map((tr) => tr.getBoundingClientRect().height));
+    wrap.style.maxHeight = `${Math.ceil(head.getBoundingClientRect().height + rowH * 10 + 2)}px`;
+  }
 }
 
 function currentSample(): Sample | null {
@@ -716,6 +828,9 @@ function syncGliderMesh() {
     dihedral: ac.dihedral,
     tailHeight: ac.tailHeight,
     rudder: ac.rudder,
+    wingIncidence: ac.wingIncidence,
+    stabTilt: ac.stabTilt,
+    wingWarp: ac.wingWarp,
   });
 }
 
@@ -743,10 +858,10 @@ function sliderHtml(spec: SliderSpec): string {
 }
 
 function buildSliders() {
-  const aircraft = document.querySelector('#sliders-aircraft')!;
-  const launch = document.querySelector('#sliders-launch')!;
-  aircraft.innerHTML = SLIDERS.filter((spec) => spec.group === 'aircraft').map(sliderHtml).join('');
-  launch.innerHTML = SLIDERS.filter((spec) => spec.group === 'launch').map(sliderHtml).join('');
+  for (const group of ['aircraft', 'launch', 'advanced'] as const) {
+    const host = document.querySelector(`#sliders-${group}`)!;
+    host.innerHTML = SLIDERS.filter((spec) => spec.group === group).map(sliderHtml).join('');
+  }
   for (const spec of SLIDERS) refreshSlider(spec.id);
 }
 
@@ -755,11 +870,33 @@ function colorFor(id: number): string {
   return `hsl(${hue} 68% 36%)`;
 }
 
+function paintDesign() {
+  const ac = buildAircraft(inputsFromSliders());
+  const mass = document.querySelector('#massReadout');
+  if (mass) {
+    mass.textContent = t(state.lang, 'massLine', {
+      total: (ac.mass * 1000).toFixed(1),
+      airframe: '6.5',
+      ballast: (ac.ballast * 1000).toFixed(1),
+    });
+  }
+  const design = document.querySelector('#designReadout');
+  if (design) {
+    design.textContent = [
+      t(state.lang, 'cgShift', { base: (ac.airframeCg * 100).toFixed(1), cg: (ac.cgFraction * 100).toFixed(1) }),
+      t(state.lang, 'marginLabel', { n: (ac.staticMargin * 100).toFixed(1) }),
+      t(state.lang, 'tailVolume', { vh: ac.tailVolume.toFixed(2) }),
+    ].join(' · ');
+  }
+}
+
 function paintMargin() {
   const el = document.querySelector<HTMLElement>('#marginReadout');
   if (!el) return;
-  const margin = buildAircraft(inputsFromSliders()).staticMargin * 100;
+  const ac = buildAircraft(inputsFromSliders());
+  const margin = ac.staticMargin * 100;
   const n = margin.toFixed(1);
+  paintDesign();
   const label = t(state.lang, 'marginLabel', { n });
   if (margin < 0) {
     el.className = 'readout bad';
@@ -808,7 +945,7 @@ function onSlider(id: SliderSpec['id'], value: number) {
   state.values[id] = value;
   refreshSlider(id);
   saveSettings();
-  if (id === 'cg' || id === 'decalage' || id === 'tail' || id === 'rudder' || id === 'dihedral') {
+  if (id === 'cg' || id === 'decalage' || id === 'tail' || id === 'rudder' || id === 'dihedral' || id === 'stab' || id === 'warp' || id === 'wingInc' || id === 'tailArm' || id === 'tailArea' || id === 'ballast') {
     if (id === 'cg') paintChord();
     syncGliderMesh();
   }
@@ -915,7 +1052,7 @@ function paintCoach() {
   document.querySelector('#challengeList')!.innerHTML = items
     .map(([id, label, hint]) => {
       const ok = flags[id];
-      return `<li class="badge"><header><span>${t(state.lang, label)}</span><b class="${ok ? 'pass' : 'fail'}">${t(state.lang, ok ? 'pass' : 'notYet')}</b></header>${ok ? '' : `<p class="hint">${t(state.lang, hint)}</p>`}</li>`;
+      return `<li class="badge" title="${t(state.lang, hint)}"><header><span>${t(state.lang, label)}</span><b class="${ok ? 'pass' : 'fail'}">${t(state.lang, ok ? 'pass' : 'notYet')}</b></header></li>`;
     })
     .join('');
   const score = eventScore(state.attemptTimes, state.scoreN);
@@ -954,7 +1091,7 @@ function rememberFlight(inputs: ControlInputs, nominal: ControlInputs, options?:
   state.history.push(flight);
   state.attemptTimes.push(result.flightTime);
   state.flights.push(flight);
-  if (state.flights.length > 12) {
+  if (state.flights.length > 12) { // never keep fewer than 10; the table shows 10 before it scrolls
     state.flights.shift();
     state.dropped += 1;
     scene.clearTrails();
@@ -1064,7 +1201,9 @@ document.querySelector('.panel')!.addEventListener('click', (event) => {
 document.querySelector('.tabs')!.addEventListener('click', (event) => {
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
   if (!btn?.dataset.tab) return;
-  state.tab = btn.dataset.tab === 'aircraft' ? 'aircraft' : 'launch';
+  const name = btn.dataset.tab;
+  if (name !== 'aircraft' && name !== 'launch' && name !== 'advanced' && name !== 'scene') return;
+  state.tab = name;
   paintTabs();
 });
 document.querySelector('#result')!.addEventListener('click', (event) => {
@@ -1143,7 +1282,7 @@ function deleteFlight(n: number) {
 }
 
 function csvText(): string {
-  const header = ['n', 'time_s', 'distance_m', 'height_m', 'cg_pct', 'decalage_deg', 'tail_mm', 'rudder_deg', 'dihedral_deg', 'angle_deg', 'stretch_cm', 'bank_deg', 'ceiling_m'];
+  const header = ['n', 'time_s', 'distance_m', 'height_m', 'cg_pct', 'decalage_deg', 'tail_mm', 'rudder_deg', 'dihedral_deg', 'stab_tilt_deg', 'wing_warp_deg', 'wing_incidence_deg', 'ballast_g', 'tail_arm_pct', 'tail_area_pct', 'angle_deg', 'stretch_cm', 'bank_deg', 'ceiling_m'];
   const lines = state.flights.map((flight) => {
     const i = flight.inputs;
     const r = flight.result;
@@ -1157,6 +1296,12 @@ function csvText(): string {
       ((i.tailHeight ?? 0) * 1000).toFixed(0),
       ((i.rudder ?? 0) / DEG).toFixed(1),
       ((i.dihedral ?? 0) / DEG).toFixed(1),
+      ((i.stabTilt ?? 0) / DEG).toFixed(1),
+      ((i.wingWarp ?? 0) / DEG).toFixed(1),
+      ((i.wingIncidence ?? i.decalage) / DEG).toFixed(1),
+      ((i.ballast ?? 0) * 1000).toFixed(1),
+      ((i.tailArmScale ?? 1) * 100).toFixed(0),
+      ((i.tailAreaScale ?? 1) * 100).toFixed(0),
       (i.launchAngle / DEG).toFixed(1),
       (i.stretch * 100).toFixed(1),
       ((i.bankAngle ?? 0) / DEG).toFixed(1),

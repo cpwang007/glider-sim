@@ -117,29 +117,79 @@ function aerodynamics(ac: Aircraft, state: State, out: AeroOut): void {
   out.stall = 0;
   if (speed < 0.35) return;
 
-  const wingV = add(vb, cross(state.om, ac.wingR));
-  const wingSpeed = Math.hypot(wingV.x, wingV.y, wingV.z);
-  const alphaFlowW = Math.atan2(wingV.z, wingV.x);
-  const alphaW = alphaFlowW + ac.wing.incidence;
-  const reW = reynolds(wingSpeed, ac.wing.chord, ac.nu);
-  const cW = surfaceCoefficients(alphaW, reW, ac.wing);
-  const qW = 0.5 * ac.rho * wingSpeed * wingSpeed * ac.wing.eta;
-  const fW = horizontalSurfaceForce(qW, ac.wing.area, alphaFlowW, cW.cl, cW.cd);
-  const mW = cross(ac.wingR, fW);
-  const qHat = (state.om.y * ac.wing.chord) / (2 * Math.max(wingSpeed, 0.5));
-  mW.y += qW * ac.wing.area * ac.wing.chord * (ac.wing.cmAc + ac.wing.cmQ * qHat);
+  let fW = v();
+  let mW = v();
+  let alphaW = 0;
+  let stallW = 0;
+  let liftW = 0;
+  let dragW = 0;
+  let clWing = 0;
+  if (Math.abs(ac.wingWarp) < 1e-8) {
+    const wingV = add(vb, cross(state.om, ac.wingR));
+    const wingSpeed = Math.hypot(wingV.x, wingV.y, wingV.z);
+    const alphaFlowW = Math.atan2(wingV.z, wingV.x);
+    alphaW = alphaFlowW + ac.wing.incidence;
+    const reW = reynolds(wingSpeed, ac.wing.chord, ac.nu);
+    const cW = surfaceCoefficients(alphaW, reW, ac.wing);
+    const qW = 0.5 * ac.rho * wingSpeed * wingSpeed * ac.wing.eta;
+    fW = horizontalSurfaceForce(qW, ac.wing.area, alphaFlowW, cW.cl, cW.cd);
+    mW = cross(ac.wingR, fW);
+    const qHat = (state.om.y * ac.wing.chord) / (2 * Math.max(wingSpeed, 0.5));
+    mW.y += qW * ac.wing.area * ac.wing.chord * (ac.wing.cmAc + ac.wing.cmQ * qHat);
+    liftW = cW.cl * qW * ac.wing.area;
+    dragW = cW.cd * qW * ac.wing.area;
+    stallW = cW.stall;
+    clWing = cW.cl;
+  } else {
+    let qRef = 0;
+    let speedRef = 0.5;
+    for (const side of [1, -1]) {
+      const r = { x: ac.wingR.x, y: side * ac.span * 0.25, z: ac.wingR.z };
+      const wingV = add(vb, cross(state.om, r));
+      const wingSpeed = Math.hypot(wingV.x, wingV.y, wingV.z);
+      const alphaFlowW = Math.atan2(wingV.z, wingV.x);
+      const inc = ac.wing.incidence + side * ac.wingWarp * 0.5;
+      const alpha = alphaFlowW + inc;
+      const reW = reynolds(wingSpeed, ac.wing.chord, ac.nu);
+      const cW = surfaceCoefficients(alpha, reW, ac.wing);
+      const qW = 0.5 * ac.rho * wingSpeed * wingSpeed * ac.wing.eta;
+      const f = horizontalSurfaceForce(qW, ac.wing.area * 0.5, alphaFlowW, cW.cl, cW.cd);
+      const m = cross(r, f);
+      fW = add(fW, f);
+      mW = add(mW, m);
+      liftW += cW.cl * qW * ac.wing.area * 0.5;
+      dragW += cW.cd * qW * ac.wing.area * 0.5;
+      clWing += cW.cl * 0.5;
+      stallW = Math.max(stallW, cW.stall);
+      if (side === 1) {
+        alphaW = alpha;
+        qRef = qW;
+        speedRef = wingSpeed;
+      }
+    }
+    const qHat = (state.om.y * ac.wing.chord) / (2 * Math.max(speedRef, 0.5));
+    mW.y += qRef * ac.wing.area * ac.wing.chord * (ac.wing.cmAc + ac.wing.cmQ * qHat);
+  }
 
   const tailV = add(vb, cross(state.om, ac.tailR));
   const tailSpeed = Math.hypot(tailV.x, tailV.y, tailV.z);
   const alphaFlowT = Math.atan2(tailV.z, tailV.x);
   // A tail above or below the wing plane sits partly out of the rolled-up wake.
-  const epsilon = ac.downwashK * cW.cl * ac.wake;
+  const epsilon = ac.downwashK * clWing * ac.wake;
   const alphaT = alphaFlowT + ac.htail.incidence - epsilon;
   const reT = reynolds(tailSpeed, ac.htail.chord, ac.nu);
   const cT = surfaceCoefficients(alphaT, reT, ac.htail);
   const etaTail = ac.htail.eta + (1 - ac.htail.eta) * (1 - ac.wake) * 0.65;
   const qT = 0.5 * ac.rho * tailSpeed * tailSpeed * etaTail;
   const fT = horizontalSurfaceForce(qT, ac.htail.area, alphaFlowT, cT.cl, cT.cd);
+  if (Math.abs(ac.stabTilt) > 1e-8) {
+    const c = Math.cos(ac.stabTilt);
+    const s = Math.sin(ac.stabTilt);
+    const y = fT.y * c + fT.z * s;
+    const z = -fT.y * s + fT.z * c;
+    fT.y = y;
+    fT.z = z;
+  }
   const mT = cross(ac.tailR, fT);
 
   const finV = add(vb, cross(state.om, ac.vtailR));
@@ -169,14 +219,14 @@ function aerodynamics(ac: Aircraft, state: State, out: AeroOut): void {
   out.moment.x = mW.x + mT.x + mF.x + roll;
   out.moment.y = mW.y + mT.y + mF.y;
   out.moment.z = mW.z + mT.z + mF.z;
-  out.lift = cW.cl * qW * ac.wing.area + cT.cl * qT * ac.htail.area;
+  out.lift = liftW + cT.cl * qT * ac.htail.area;
   out.drag =
-    cW.cd * qW * ac.wing.area +
+    dragW +
     cT.cd * qT * ac.htail.area +
     cF.cd * qF * ac.vtail.area +
     fuse;
   out.alphaWing = alphaW;
-  out.stall = cW.stall;
+  out.stall = stallW;
 }
 
 function hookPoint(ac: Aircraft, state: State): Vec3 {
