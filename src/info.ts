@@ -221,18 +221,18 @@ function drawn(deg: number): number {
   return Math.sign(deg) * Math.min(58, size);
 }
 
-export function infoDiagram(id: InfoId, value: number): string {
+export function infoDiagram(id: InfoId, value: number, lang: 'en' | 'zh' = 'en'): string {
   if (id === 'cg') {
     const x = 28 + (Math.min(70, Math.max(10, value)) / 100) * 184;
     return svg(
-      `${line(28, 78, 212, 78)}${line(x, 58, x, 98, '#0f766e', 4)}${label(28, 28, `CG ${value.toFixed(0)}%`)}<text x="28" y="114" fill="#5c6f66" font-size="11" font-family="sans-serif">LE</text><text x="196" y="114" fill="#5c6f66" font-size="11" font-family="sans-serif">TE</text>`,
+      `${line(28, 78, 212, 78)}${line(x, 58, x, 98, '#0f766e', 4)}${label(28, 28, `${value.toFixed(0)}%`)}<text x="28" y="114" fill="#5c6f66" font-size="11" font-family="sans-serif">${lang === 'zh' ? '前' : 'front'}</text><text x="186" y="114" fill="#5c6f66" font-size="11" font-family="sans-serif">${lang === 'zh' ? '后' : 'back'}</text>`,
     );
   }
   if (id === 'decalage' || id === 'wingInc') {
     const deg = value;
     const [x, y] = ray(36, 96, drawn(deg), 150);
     return svg(
-      `${line(36, 96, 200, 96, '#5c6f66', 3)}${line(36, 96, x, y, '#1c332c', 4)}${label(120, 28, `${deg.toFixed(1)}°`)}<text x="150" y="114" fill="#5c6f66" font-size="11" font-family="sans-serif">${id === 'decalage' ? 'tail' : 'fuselage'}</text>`,
+      `${line(36, 96, 200, 96, '#5c6f66', 3)}${line(36, 96, x, y, '#1c332c', 4)}${label(120, 28, `${deg.toFixed(1)}°`)}<text x="150" y="114" fill="#5c6f66" font-size="11" font-family="sans-serif">${id === 'decalage' ? (lang === 'zh' ? '尾翼' : 'tail') : lang === 'zh' ? '棍子' : 'stick'}</text>`,
     );
   }
   if (id === 'tail') {
@@ -313,4 +313,58 @@ export function infoDiagram(id: InfoId, value: number): string {
   return svg(
     `${line(24, 108, 216, 108, '#5c6f66', 3)}${value > 0 ? line(24, y, 216, y, '#2f6284', 3) : ''}${label(30, 24, value > 0 ? `${value.toFixed(0)} m` : '—')}`,
   );
+}
+
+export interface SketchValues {
+  cg: number;
+  dec: number;
+  tail: number;
+  rudder: number;
+  dihedral: number;
+  stab: number;
+  warp: number;
+  wing: number;
+  ballast: number;
+  arm: number;
+  area: number;
+}
+
+function on(part: string, hot: string | null): string {
+  return hot === part ? ' data-on="1"' : '';
+}
+
+/** Side view plus a small front view. Angles are exaggerated so a few degrees are visible. */
+export function planeSketch(v: SketchValues, hot: string | null, lang: 'en' | 'zh' = 'en'): string {
+  const wing = drawn(v.wing);
+  const tailAngle = drawn(v.wing - v.dec);
+  const arm = 78 + (v.arm / 100) * 42;
+  const tailDrop = Math.max(-16, Math.min(18, -v.tail / 3));
+  const noseR = 3 + Math.min(8, v.ballast * 1.6);
+  const area = 8 + (v.area / 100) * 10;
+  const di = drawn(v.dihedral);
+  const rise = Math.sin((di * Math.PI) / 180) * 28;
+  const run = Math.cos((di * Math.PI) / 180) * 28;
+  const stab = drawn(v.stab);
+  const [sx1, sy1] = ray(250, 62, 180 + stab, 16);
+  const [sx2, sy2] = ray(250, 62, stab, 16);
+  const rud = drawn(v.rudder);
+  const [rx, ry] = ray(250, 28, -rud, 18);
+  const wingEnd = ray(70, 58, wing, 36);
+  const tailEnd = ray(70 + arm, 58 + tailDrop, tailAngle, area);
+  const mark = 70 + (v.cg / 100) * 28;
+  const hotWing = hot === 'wing' || hot === 'wingtail' ? ' data-on="1"' : '';
+  const hotTail = hot === 'tail' || hot === 'wingtail' ? ' data-on="1"' : '';
+  return `<svg viewBox="0 0 300 96" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <text x="4" y="12" fill="#5c6f66" font-size="10" font-family="sans-serif">${lang === 'zh' ? '侧面' : 'side'}</text>
+    <text x="214" y="12" fill="#5c6f66" font-size="10" font-family="sans-serif">${lang === 'zh' ? '正面' : 'front'}</text>
+    ${line(18, 64, 200, 64, '#c4a574', 3)}
+    <circle cx="22" cy="64" r="${noseR.toFixed(1)}" fill="#b45309"${on('nose', hot)}/>
+    <g${hotWing}>${line(70, 58, wingEnd[0], wingEnd[1], '#1c332c', 4)}</g>
+    <g${hotTail}>${line(70 + arm, 58 + tailDrop, tailEnd[0], tailEnd[1], '#0f766e', 4)}</g>
+    ${line(mark, 50, mark, 72, '#b45309', 2)}
+    ${line(214, 78, 292, 78, '#5c6f66', 1.5)}
+    <g${hotWing}>${line(250, 70, 250 - run, 70 - rise)}${line(250, 70, 250 + run, 70 - rise)}</g>
+    <g${hotTail}>${line(sx1, sy1 - 16, sx2, sy2 - 16, '#0f766e', 3)}</g>
+    <g${on('fin', hot)}>${line(250, 28, rx, ry, '#d4533c', 3)}</g>
+  </svg>`;
 }
