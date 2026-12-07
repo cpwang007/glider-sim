@@ -2,7 +2,7 @@
 
 A static site for middle-school students (about 11–14) in the spirit of a Science Olympiad flight event. Sliders are split into aircraft settings and launch settings. Aircraft: center of gravity, wing-to-tail angle, tail height above the wing, rudder deflection, and dihedral. Launch: elevation, rubber stretch, and bank. **Optimize launch** searches those three launch controls, with the aircraft held fixed, and flies the longest flight time it finds. Bad trims stall, porpoise, loop, dive, or spiral. Each launch is a row in the comparison table beside the view.
 
-The page is Chinese by default, with an English toggle. There is no backend. `npm run build` writes a `dist/` folder that can be hosted on GitHub Pages as-is.
+The page is English for a first visit. A language chosen with the header button is saved and used next time. There is no backend. `npm run build` writes a `dist/` folder that can be hosted on GitHub Pages as-is.
 
 Expected site: **https://cpwang007.github.io/glider-sim/**
 
@@ -188,7 +188,7 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 
 ## 给老师和同学
 
-默认是中文。右上角可以换成英文。
+第一次打开是英文。右上角可以换成中文，选过之后会记住。
 
 旋钮分成两组。飞机参数：重心、机翼相对尾翼的角度、尾翼高度差（正值表示尾翼比机翼高）、方向舵偏角（正值向右拐）、上反角。发射参数：天花板（无 / 7 m / 9 m / 12 m，默认 9 m 体育馆）、仰角、皮筋拉伸（最长 26 cm）、发射倾斜角（正值表示右机翼较低）。自动优化发射会固定飞机参数，在这个范围内搜索滞空时间，撞到天花板或墙会扣分，所以它不会一味拉最长。搜完会用一句话说明它为什么停在这个拉伸，然后自动飞一次，并在表里标成「优化」。对比表每一行是一次发射，滞空时间放在结果的第一位并加粗，飞得最久的一行会高亮。清空记录会清掉表和轨迹；恢复默认参数只把旋钮拨回去。右上角可以在入门和进阶之间切换，入门先藏起尾翼高度、方向舵和上反角。上次的旋钮会留在这台电脑上。飞完可以暂停、变速、拖动回放，点表格一行会重放那一次。侧面镜头会把整段轨迹收进画面，滚轮或双指可以缩放，适合画面会回到全貌。
 

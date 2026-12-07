@@ -142,7 +142,7 @@ const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('missing app root');
 
 const state = {
-  lang: (localStorage.getItem('glider-lang') as Lang | null) === 'en' ? 'en' : 'zh' as Lang,
+  lang: (localStorage.getItem('glider-lang') === 'zh' ? 'zh' : 'en') as Lang,
   cam: 'chase' as CamMode,
   values: Object.fromEntries(SLIDERS.map((s) => [s.id, s.fromDefault(DEFAULT_INPUTS)])) as Record<
     SliderSpec['id'],

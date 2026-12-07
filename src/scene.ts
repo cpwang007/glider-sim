@@ -118,7 +118,7 @@ export function createScene(host: HTMLElement): SceneHandle {
   );
   stand.position.set(0, 0.28, 0);
   scene.add(stand);
-  let launchLabel = makeLabel(t('zh', 'you'), '#9a3412');
+  let launchLabel = makeLabel(t('en', 'you'), '#9a3412');
   launchLabel.position.set(-0.15, 0.78, 0.7);
   scene.add(launchLabel);
 
