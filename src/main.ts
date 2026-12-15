@@ -457,7 +457,7 @@ function paintExplain() {
   const copy = infoCopy(state.lang, state.hot);
   const current = state.hot === 'ceiling' ? (state.ceiling ? state.ceiling + ' m' : t(state.lang, 'ceilingNone')) : SLIDERS.find(s => s.id === state.hot)!.format(infoValue(state.hot));
   body.innerHTML = `
-    <div class="guide-title"><strong>${t(state.lang, state.hot)}</strong><span>${current}</span></div>
+    <div class="guide-title"><div><strong>${t(state.lang, state.hot)}</strong><small>${t(state.lang, `${state.hot}Term` as Key)}</small></div><span>${current}</span></div>
     <div class="explain-fig">${configVisual(state.hot, infoValue(state.hot), state.lang)}</div>
     <div class="guide-copy"><p class="guide-definition">${copy.what}</p><h3>${state.lang === 'zh' ? '对飞行的影响' : 'What changes in flight'}</h3><p>${copy.more}</p><h3>${state.lang === 'zh' ? '试一试' : 'Try this'}</h3><p>${copy.tip}</p></div>`;
 }
