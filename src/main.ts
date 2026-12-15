@@ -443,9 +443,13 @@ function infoValue(id: InfoId): number {
   return state.values[id];
 }
 
+let guideKey = '';
 function paintExplain() {
   const body = document.querySelector('#explainBody');
   if (!body) return;
+  const key = `${state.lang}:${state.hot ?? 'none'}:${state.hot ? infoValue(state.hot) : ''}`;
+  if (guideKey === key) return;
+  guideKey = key;
   for (const row of document.querySelectorAll<HTMLElement>('[data-slider]')) {
     row.classList.toggle('is-hot', row.dataset.slider === state.hot);
   }
@@ -523,10 +527,10 @@ function paintSketch() {
 }
 
 function showHot(id: InfoId | null) {
+  const changed = state.hot !== id;
   state.hot = id;
-  paintSketch();
   paintExplain();
-  scene.highlight(id ? infoPart(id) : null);
+  if (changed) scene.highlight(id ? infoPart(id) : null);
 }
 
 function paintChord() {
@@ -572,11 +576,11 @@ function gf(newton: number): string {
 }
 
 function paintHud(sample: Sample | null) {
-  const hud = document.querySelector('#hud')!;
-  const ac = buildAircraft(inputsFromSliders());
-  const weight = (ac.mass * 1000).toFixed(1);
+  const hud = document.querySelector<HTMLElement>('#hud')!;
+  const weight = ((state.flights[state.active]?.result.aircraft.mass ?? buildAircraft(inputsFromSliders()).mass) * 1000).toFixed(1);
   if (!sample) {
     hud.innerHTML = '';
+    delete hud.dataset.renderKey;
     return;
   }
   const rows: [string, string, string?][] = [
@@ -586,13 +590,16 @@ function paintHud(sample: Sample | null) {
     [t(state.lang, 'lift'), gf(sample.lift), `${sample.lift.toFixed(2)} N`],
     [t(state.lang, 'drag'), gf(sample.drag), `${sample.drag.toFixed(2)} N`],
   ];
-  hud.innerHTML = rows
+  const markup = rows
     .map(
       ([name, value, extra]) =>
         `<div><span>${name}</span><b>${value}</b>${extra ? `<small>${extra}</small>` : ''}</div>`,
     )
-    .join('');
-  hud.insertAdjacentHTML('beforeend', `<div><span>${t(state.lang, 'weight', { g: weight })}</span></div>`);
+    .join('') + `<div><span>${t(state.lang, 'weight', { g: weight })}</span></div>`;
+  if (hud.dataset.renderKey !== markup) {
+    hud.innerHTML = markup;
+    hud.dataset.renderKey = markup;
+  }
 }
 
 function tone(id: DiagnosisId): string {
@@ -732,26 +739,32 @@ function paintLevel() {
 function paintReplay() {
   const bar = document.querySelector<HTMLElement>('#replay')!;
   const flight = state.flights[state.active];
-  bar.hidden = !flight;
+  if (bar.hidden !== !flight) bar.hidden = !flight;
   if (flight) {
     const clock = document.querySelector<HTMLOutputElement>('#replayTime')!;
     const time = `${Math.min(state.playT, flight.result.flightTime).toFixed(1)} / ${flight.result.flightTime.toFixed(1)} s`;
     if (clock.textContent !== time) clock.textContent = time;
   }
   const button = document.querySelector('#playPause')!;
-  button.textContent = state.playing ? t(state.lang, 'pause') : t(state.lang, 'play');
+  const label = state.playing ? t(state.lang, 'pause') : t(state.lang, 'play');
+  if (button.textContent !== label) button.textContent = label;
   for (const rate of document.querySelectorAll<HTMLButtonElement>('[data-rate]')) {
-    rate.setAttribute('aria-pressed', String(Number(rate.dataset.rate) === state.rate));
+    const pressed = String(Number(rate.dataset.rate) === state.rate);
+    if (rate.getAttribute('aria-pressed') !== pressed) rate.setAttribute('aria-pressed', pressed);
   }
   const scrub = document.querySelector<HTMLInputElement>('#scrub');
   if (flight && scrub && document.activeElement !== scrub) {
     const max = Math.max(flight.result.flightTime, 0.01);
-    scrub.value = String(Math.round((1000 * Math.min(state.playT, max)) / max));
-    scrub.setAttribute('aria-label', t(state.lang, 'scrub'));
-    scrub.setAttribute('aria-valuetext', `${Math.min(state.playT, flight.result.flightTime).toFixed(1)} s`);
+    const value = String(Math.round((1000 * Math.min(state.playT, max)) / max));
+    if (scrub.value !== value) scrub.value = value;
+    const label = t(state.lang, 'scrub');
+    const valueText = `${Math.min(state.playT, flight.result.flightTime).toFixed(1)} s`;
+    if (scrub.getAttribute('aria-label') !== label) scrub.setAttribute('aria-label', label);
+    if (scrub.getAttribute('aria-valuetext') !== valueText) scrub.setAttribute('aria-valuetext', valueText);
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-sort]')) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.sort === state.sort));
+    const pressed = String(btn.dataset.sort === state.sort);
+    if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
   }
 }
 
@@ -1012,13 +1025,19 @@ function refreshSlider(id: SliderSpec['id']) {
   input.setAttribute('aria-valuemax', String(spec.max));
   input.setAttribute('aria-valuenow', String(state.values[id]));
   input.setAttribute('aria-valuetext', text);
-  const inline = input.closest('.slider')?.querySelector('.inline-figure');
-  if (inline) inline.innerHTML = configVisual(id, state.values[id], state.lang);
+  const inline = input.closest('.slider')?.querySelector<HTMLElement>('.inline-figure');
+  if (inline && inline.closest('details')?.open) {
+    const key = `${state.lang}:${state.values[id]}`;
+    if (inline.dataset.renderKey !== key) {
+      inline.innerHTML = configVisual(id, state.values[id], state.lang);
+      inline.dataset.renderKey = key;
+    }
+  }
   if (id === 'dihedral') input.title = t(state.lang, 'dihedralHint');
   if (id === 'cg') paintMargin();
   if (id === 'rudder') paintRudder();
-  if (state.hot === id) showHot(id as InfoId);
-  else paintSketch();
+  if (state.hot === id) paintExplain();
+  paintSketch();
 }
 
 function onSlider(id: SliderSpec['id'], value: number) {
@@ -1237,13 +1256,14 @@ function finishPlayback() {
 }
 
 let last = performance.now();
+let lastReplayPaint = 0;
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (state.playing) {
     const flight = state.flights[state.active];
     if (flight) {
-      state.playT += dt * state.rate;
+      state.playT = Math.min(flight.result.flightTime, state.playT + dt * state.rate);
       const sample = sampleAt(flight.result.samples, state.playT);
       showPose(sample);
       const count = flight.result.samples.filter((s) => s.t <= state.playT).length;
@@ -1251,7 +1271,10 @@ function frame(now: number) {
       if (state.playT >= flight.result.flightTime) finishPlayback();
     }
   }
-  paintReplay();
+  if (now - lastReplayPaint >= 100) {
+    paintReplay();
+    lastReplayPaint = now;
+  }
   scene.render();
   requestAnimationFrame(frame);
 }
@@ -1264,6 +1287,13 @@ scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
 syncGliderMesh();
 showPose(previewLaunch(inputsFromSliders()));
 scene.snapCamera();
+
+document.querySelector('.panel')!.addEventListener('toggle', (event) => {
+  const details = event.target as HTMLDetailsElement;
+  if (!details.matches('details.control-diagram') || !details.open) return;
+  const id = controlId(details);
+  if (id && id !== 'ceiling') refreshSlider(id);
+}, true);
 
 document.querySelector('.panel')!.addEventListener('input', (event) => {
   const target = event.target as HTMLInputElement;
@@ -1282,21 +1312,11 @@ function controlId(target: EventTarget | null): InfoId | null {
   return null;
 }
 
-document.querySelector('.panel')!.addEventListener('pointerover', (event) => {
-  const id = controlId(event.target);
-  if (id && (event as PointerEvent).pointerType === 'mouse' && id !== state.hot && !state.pinned) showHot(id);
-});
 document.querySelector('.panel')!.addEventListener('focusin', (event) => {
   const id = controlId(event.target);
   if (!id) return;
-  state.pinned = true;
-  showHot(id);
-});
-document.querySelector('.panel')!.addEventListener('pointerdown', (event) => {
-  const id = controlId(event.target);
-  if (!id) return;
-  state.pinned = true;
-  showHot(id);
+  // Keyboard navigation selects a control; ordinary mouse hover does not.
+  if ((event.target as HTMLElement).matches(':focus-visible')) showHot(id);
 });
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as HTMLElement;
@@ -1306,8 +1326,7 @@ document.addEventListener('pointerdown', (event) => {
 document.querySelector('.panel')!.addEventListener('click', (event) => {
   const row = (event.target as HTMLElement).closest<HTMLElement>('[data-slider]');
   if (row?.dataset.slider && INFO_IDS.includes(row.dataset.slider as InfoId)) {
-    const input = row.querySelector<HTMLInputElement>('input[type="range"], select');
-    if (event.target !== input && !(event.target as HTMLElement).closest('button, details, summary, select')) input?.focus();
+    showHot(row.dataset.slider as InfoId);
   }
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-reset]');
   if (!btn?.dataset.reset) return;

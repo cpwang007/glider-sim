@@ -191,7 +191,7 @@ export function createScene(host: HTMLElement): SceneHandle {
 
   setVenue(9);
 
-  const trails = new Map<number, { air: THREE.Mesh; ground: THREE.Mesh }>();
+  const trails = new Map<number, { air: THREE.Mesh; ground: THREE.Mesh; source: TrailPoint[]; count: number }>();
   const trailData = new Map<number, TrailPoint[]>();
 
   let mode: CamMode = 'chase';
@@ -207,16 +207,30 @@ export function createScene(host: HTMLElement): SceneHandle {
   const bodyZ = new THREE.Vector3();
   const gliderPos = new THREE.Vector3(0, 1.4, 0);
 
+  let lastWidth = 0, lastHeight = 0;
   function resize() {
     const w = host.clientWidth || 640;
     const h = host.clientHeight || 480;
+    if (w === lastWidth && h === lastHeight) return;
+    lastWidth = w; lastHeight = h;
     renderer.setSize(w, h, false);
     camera.aspect = w / Math.max(h, 1);
     camera.updateProjectionMatrix();
   }
 
-  function rebuildGlider(spec: GliderSpec) {
+  function disposeGlider() {
+    glider.traverse(obj => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      materials.forEach(mat => mat.dispose());
+    });
     glider.clear();
+  }
+  let highlightedPart: Parameters<SceneHandle['highlight']>[0] = null;
+  function rebuildGlider(spec: GliderSpec) {
+    disposeGlider();
     const wood = new THREE.MeshLambertMaterial({ color: 0xe3c48a });
     const woodDark = new THREE.MeshLambertMaterial({ color: 0xc49a62 });
     const finMat = new THREE.MeshLambertMaterial({ color: 0xd4533c });
@@ -269,7 +283,9 @@ export function createScene(host: HTMLElement): SceneHandle {
     woodDark.dispose();
     finMat.dispose();
     tipMat.dispose();
+    tip.userData.part = 'tip';
     glider.add(fuse, left, right, hStab, vStab);
+    applyHighlight(highlightedPart);
   }
 
   function setPose(north: number, east: number, alt: number, quat: Quat) {
@@ -286,6 +302,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     glider.matrix.copy(basis);
     glider.matrix.setPosition(gliderPos);
     glider.matrixAutoUpdate = false;
+    glider.matrixWorldNeedsUpdate = true;
   }
 
   function ribbon(points: TrailPoint[], count: number, style: 'air' | 'ground'): THREE.BufferGeometry {
@@ -337,17 +354,29 @@ export function createScene(host: HTMLElement): SceneHandle {
       air.frustumCulled = false;
       ground.frustumCulled = false;
       scene.add(air, ground);
-      pair = { air, ground };
+      pair = { air, ground, source: points, count: -1 };
       trails.set(id, pair);
+      air.geometry.dispose();
+      ground.geometry.dispose();
+      air.geometry = ribbon(points, points.length, 'air');
+      ground.geometry = ribbon(points, points.length, 'ground');
     }
-    const n = Math.min(count, points.length);
+    const n = Math.max(0, Math.min(count, points.length, MAX_PTS));
+    if (pair.source !== points) {
+      pair.air.geometry.dispose();
+      pair.ground.geometry.dispose();
+      pair.air.geometry = ribbon(points, points.length, 'air');
+      pair.ground.geometry = ribbon(points, points.length, 'ground');
+      pair.source = points;
+      pair.count = -1;
+    }
+    if (pair.count === n) return;
+    pair.count = n;
     pair.air.visible = n >= 2;
     pair.ground.visible = n >= 2;
-    if (n < 2) return;
-    pair.air.geometry.dispose();
-    pair.ground.geometry.dispose();
-    pair.air.geometry = ribbon(points, n, 'air');
-    pair.ground.geometry = ribbon(points, n, 'ground');
+    const indexCount = Math.max(0, n - 1) * 6;
+    pair.air.geometry.setDrawRange(0, indexCount);
+    pair.ground.geometry.setDrawRange(0, indexCount);
     trailData.set(id, points.slice(0, n));
   }
 
@@ -494,6 +523,23 @@ export function createScene(host: HTMLElement): SceneHandle {
     pinchDist = 0;
   });
 
+  function applyHighlight(part: Parameters<SceneHandle['highlight']>[0]) {
+      const wood = new THREE.Color(0xe3c48a);
+      const woodDark = new THREE.Color(0xc49a62);
+      const fin = new THREE.Color(0xd4533c);
+      const hot = new THREE.Color(0x2a6fdb);
+      glider.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mat = mesh.material as THREE.MeshLambertMaterial;
+        const kind = mesh.userData.part as string | undefined;
+        const base = kind === 'tip' ? hot : kind === 'fin' ? fin : kind === 'nose' ? woodDark : wood;
+        const on =
+          part === 'wingtail' ? kind === 'wing' || kind === 'tail' : !!part && kind === part;
+        mat.color.copy(base).lerp(hot, on ? 0.72 : 0);
+      });
+  }
+
   function render() {
     frameCamera();
     renderer.render(scene, camera);
@@ -528,20 +574,9 @@ export function createScene(host: HTMLElement): SceneHandle {
       snap = true;
     },
     highlight(part) {
-      const wood = new THREE.Color(0xe3c48a);
-      const woodDark = new THREE.Color(0xc49a62);
-      const fin = new THREE.Color(0xd4533c);
-      const hot = new THREE.Color(0x2a6fdb);
-      glider.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const mat = mesh.material as THREE.MeshLambertMaterial;
-        const kind = mesh.userData.part as string | undefined;
-        const base = kind === 'fin' ? fin : kind === 'nose' ? woodDark : wood;
-        const on =
-          part === 'wingtail' ? kind === 'wing' || kind === 'tail' : !!part && kind === part;
-        mat.color.copy(base).lerp(hot, on ? 0.72 : 0);
-      });
+      if (part === highlightedPart) return;
+      highlightedPart = part;
+      applyHighlight(part);
     },
     emphasize(id) {
       for (const [key, pair] of trails) {
@@ -554,6 +589,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     render,
     dispose() {
       clearTrails();
+      disposeGlider();
       renderer.dispose();
       renderer.domElement.remove();
     },
