@@ -285,6 +285,7 @@ app.innerHTML = `
           <button type="button" data-cam="chase"></button>
           <button type="button" data-cam="side"></button>
         </div>
+      </div>
         <aside id="explainer" class="explainer" aria-live="polite">
           <h2 data-k="whatIsThis"></h2>
           <div id="explainBody"></div>
@@ -297,8 +298,8 @@ app.innerHTML = `
           <button type="button" data-rate="1">1×</button>
           <button type="button" data-rate="2">2×</button>
           <input id="scrub" type="range" min="0" max="1000" step="1" value="0" />
+          <output id="replayTime" for="scrub"></output>
         </div>
-      </div>
     </div>
     <aside class="panel">
       <div class="try" id="tryCard">
@@ -311,7 +312,7 @@ app.innerHTML = `
         <button class="secondary" type="button" id="trimTest" data-k="trimTest"></button>
         <button class="reset-exp" type="button" id="clear" data-k="clear"></button>
       </div>
-      <div class="tabs" role="tablist">
+      <div class="tabs" role="group">
         <button type="button" data-tab="aircraft" data-k="groupAircraft"></button>
         <button type="button" data-tab="launch" data-k="groupLaunch"></button>
         <button type="button" data-tab="advanced" data-k="groupAdvanced"></button>
@@ -383,6 +384,7 @@ app.innerHTML = `
             <th class="col-time" data-k="colTime"></th>
             <th data-k="colDist"></th>
             <th data-k="colHeight"></th>
+            <th id="flightActions"></th>
           </tr>
         </thead>
         <tbody id="compareBody"></tbody>
@@ -443,6 +445,7 @@ function paintExplain() {
   for (const row of document.querySelectorAll<HTMLElement>('[data-slider]')) {
     row.classList.toggle('is-hot', row.dataset.slider === state.hot);
   }
+  document.querySelector<HTMLElement>('#explainer')!.classList.toggle('has-info', state.hot !== null);
   if (!state.hot) {
     body.innerHTML = `<p class="explain-idle">${t(state.lang, 'explainIdle')}</p>`;
     return;
@@ -458,6 +461,8 @@ function paintExplain() {
 
 function applyText() {
   document.documentElement.lang = state.lang;
+  document.querySelector('#flightActions')!.textContent = state.lang === 'zh' ? '操作' : 'Actions';
+  document.querySelector('#ceiling')!.setAttribute('aria-label', t(state.lang, 'ceiling'));
   document.title = t(state.lang, 'title');
   for (const el of document.querySelectorAll<HTMLElement>('[data-k]')) {
     const key = el.dataset.k as Key;
@@ -734,6 +739,11 @@ function paintReplay() {
   const bar = document.querySelector<HTMLElement>('#replay')!;
   const flight = state.flights[state.active];
   bar.hidden = !flight;
+  if (flight) {
+    const clock = document.querySelector<HTMLOutputElement>('#replayTime')!;
+    const time = `${Math.min(state.playT, flight.result.flightTime).toFixed(1)} / ${flight.result.flightTime.toFixed(1)} s`;
+    if (clock.textContent !== time) clock.textContent = time;
+  }
   const button = document.querySelector('#playPause')!;
   button.textContent = state.playing ? t(state.lang, 'pause') : t(state.lang, 'play');
   for (const rate of document.querySelectorAll<HTMLButtonElement>('[data-rate]')) {
@@ -1008,12 +1018,13 @@ function refreshSlider(id: SliderSpec['id']) {
   if (id === 'dihedral') input.title = t(state.lang, 'dihedralHint');
   if (id === 'cg') paintMargin();
   if (id === 'rudder') paintRudder();
-  if (INFO_IDS.includes(id as InfoId)) showHot(id as InfoId);
+  if (state.hot === id) showHot(id as InfoId);
 }
 
 function onSlider(id: SliderSpec['id'], value: number) {
   state.values[id] = value;
   refreshSlider(id);
+  if (INFO_IDS.includes(id as InfoId) && state.hot !== id) showHot(id as InfoId);
   saveSettings();
   if (id === 'cg' || id === 'decalage' || id === 'tail' || id === 'rudder' || id === 'dihedral' || id === 'stab' || id === 'warp' || id === 'wingInc' || id === 'tailArm' || id === 'tailArea' || id === 'ballast') {
     if (id === 'cg') paintChord();
@@ -1062,6 +1073,8 @@ function applyLaunchOptima(inputs: ControlInputs) {
 function startOptimize() {
   if (state.playing || state.optimizing) return;
   state.optimizing = true;
+  state.tab = 'launch';
+  paintTabs();
   paintLaunchButton();
   const worker = new Worker(new URL('./optimize-worker.ts', import.meta.url), { type: 'module' });
   worker.onmessage = (event: MessageEvent<{ type: string; progress?: OptimizeProgress; result?: OptimizeResult; message?: string }>) => {
@@ -1378,10 +1391,12 @@ function restoreFlight(n: number) {
 }
 
 function deleteFlight(n: number) {
+  const activeId = state.flights[state.active]?.n;
   state.flights = state.flights.filter((flight) => flight.n !== n);
+  state.active = state.flights.findIndex((flight) => flight.n === activeId);
   state.history = state.history.filter((flight) => flight.n !== n);
   state.attemptTimes = state.history.map((flight) => flight.result.flightTime);
-  if (state.flights[state.active]?.n === n || state.active >= state.flights.length) {
+  if (state.active < 0) {
     state.active = state.flights.length - 1;
     state.playing = false;
   }
@@ -1520,6 +1535,7 @@ document.querySelector('#resetAll')!.addEventListener('click', () => {
   for (const spec of SLIDERS) state.values[spec.id] = spec.fromDefault(DEFAULT_INPUTS);
   for (const spec of SLIDERS) refreshSlider(spec.id);
   state.ceiling = 9;
+  saveSettings();
   paintCeiling();
   scene.setVenue(9);
   paintChord();
@@ -1530,6 +1546,7 @@ document.querySelector('#resetAll')!.addEventListener('click', () => {
   }
 });
 document.querySelector('#clear')!.addEventListener('click', () => {
+  if (state.flights.length && !window.confirm(state.lang === 'zh' ? '清空所有飞行记录？' : 'Clear all flight records?')) return;
   state.flights = [];
   state.history = [];
   state.attemptTimes = [];
@@ -1572,7 +1589,7 @@ window.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement | null;
   const tag = target?.tagName;
   if (tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-  if (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range') return;
+  if (tag === 'INPUT' || target?.isContentEditable) return;
   event.preventDefault();
   launch();
 });
