@@ -195,3 +195,7 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 默认大约飞 11 秒，最高大约 7 米，滑翔速度大约 4 米/秒，下沉大约 0.5 米/秒。调好发射可以到大约 17 秒，并且不撞 9 米的天花板。配平试飞是不拉皮筋、从大约 2 米、大约 4 米/秒的手掷，用来看失速、下扎、螺旋还是正常滑翔，并给出一个旋钮建议。挑战有通过/还没，计分是最好的几次相加（默认 2 次），这是简化规则，要对照本年度 Science Olympiad。发射可以加一点散布，连飞 5 次会给出平均和相差。飞得久但翻了一个跟头，不算失败。重心太后或机翼角度太大，容易失速、上下晃，甚至翻跟头。重心太前或机翼角度太小，会很快掉下去。皮筋拉得越长，出手越快，大约从每秒十米出头到不到二十米。
 
 升力和阻力用「克力」（gf）标出来，是为了跟飞机自己的重量（6.5 克）比较：滑翔时升力大约等于重量，发射时升力比重量大好几倍，所以飞机会拐弯向上。
+
+### Aircraft optimization and reset
+
+**Optimize aircraft** holds launch elevation, rubber stretch, launch bank and venue fixed. It searches all aircraft sliders, including advanced controls, using bounded coarse-to-fine coordinate steps and the same collision-penalized flight-time score as Optimize launch. The starting configuration is included; the search is heuristic, not a guarantee of a global maximum. The worker can be cancelled without changing settings. On completion, the best tested setup is applied and flown without launch scatter. **Reset all defaults** restores every configuration slider and the 9 m venue without deleting flight history.

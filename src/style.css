@@ -794,3 +794,15 @@ html { scrollbar-gutter: stable; }
 .guide-title > span { flex-shrink:0; }
 @media(min-width:901px){.panel { overflow-anchor:none; }}
 @media(max-width:900px){.stage .hud {grid-template-columns:repeat(2,minmax(66px,1fr));}}
+
+/* Optimization controls are visible independently of the current tab. */
+.toolbar .opt-btn { background: #e8f2f4; border:1px solid #c7dce2; color:var(--teal-dark); }
+.toolbar .secondary { background:#f6f8fa; }
+.toolbar .reset-exp { grid-column:1/-1; }
+.optimization-hint { font-size:.77rem; line-height:1.4; color:var(--muted); margin:0 0 10px; }
+.opt-status { background:#f1f6f7; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:10px; }
+.opt-status .opt-bar { margin:0; }
+.opt-status #optText { font-size:.8rem; font-weight:650; }
+.opt-status #optWhy { font-size:.76rem; }
+.opt-status #cancelOptimize { min-height:34px; margin-top:6px; }
+.toolbar button:disabled { cursor:not-allowed; opacity:.55; }

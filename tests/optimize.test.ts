@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_INPUTS, buildAircraft, wakeFactor } from '../src/sim/aircraft';
 import { DEG } from '../src/sim/math';
-import { LAUNCH_BOX, describeOptimum, optimizeLaunch, scoreFlight, type SearchPlan } from '../src/sim/optimize';
+import { LAUNCH_BOX, describeOptimum, optimizeAircraft, optimizeLaunch, scoreFlight, type SearchPlan } from '../src/sim/optimize';
 import { pitchMomentAtAlpha, simulate } from '../src/sim/simulate';
 
 const SMALL_PLAN: SearchPlan = {
@@ -65,5 +65,28 @@ describe('launch optimizer', () => {
     expect(note.eased).toBe(found.inputs.stretch < 0.26 * 0.9);
     const struck = simulate({ ...DEFAULT_INPUTS, stretch: 0.26, launchAngle: 55 * DEG });
     if (struck.ceilingHits > 0) expect(scoreFlight(struck)).toBeLessThan(struck.flightTime);
+  });
+});
+
+import { SLIDERS } from '../src/controls';
+
+describe('aircraft optimizer', () => {
+  it('holds launch and venue fixed, includes the baseline and returns tested slider values', () => {
+    const base = { ...DEFAULT_INPUTS, wingIncidence: DEFAULT_INPUTS.decalage, launchAngle: 16*DEG, stretch: .15, bankAngle: 3*DEG, ceilingM: 7 };
+    const specs = SLIDERS.filter(s => s.group === 'aircraft');
+    const found = optimizeAircraft(base, undefined, specs, [.15]);
+    expect(found.inputs.launchAngle).toBe(base.launchAngle);
+    expect(found.inputs.stretch).toBe(base.stretch);
+    expect(found.inputs.bankAngle).toBe(base.bankAngle);
+    expect(found.inputs.ceilingM).toBe(base.ceilingM);
+    expect(found.inputs.dihedral).toBe(base.dihedral);
+    for (const spec of specs) {
+      expect(spec.fromDefault(found.inputs)).toBeGreaterThanOrEqual(spec.min-1e-8);
+      expect(spec.fromDefault(found.inputs)).toBeLessThanOrEqual(spec.max+1e-8);
+    }
+    expect(found.evaluations).toBeGreaterThan(0);
+    const actual = simulate(found.inputs);
+    expect(actual.flightTime).toBeCloseTo(found.flightTime, 5);
+    expect(scoreFlight(actual)).toBeGreaterThanOrEqual(scoreFlight(simulate(base))-1e-8);
   });
 });

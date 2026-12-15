@@ -7,6 +7,9 @@
 import type { ControlInputs } from './aircraft';
 import { DEG } from './math';
 import { simulate, type SimResult } from './simulate';
+import { SLIDERS, type SliderSpec } from '../controls';
+
+export type OptimizeMode = 'launch' | 'aircraft';
 
 export interface LaunchBox {
   launchAngle: [number, number];
@@ -235,4 +238,51 @@ export function optimizeLaunch(
     flightTime: Math.max(bestTime, 0),
     evaluations: done,
   };
+}
+
+
+/** Bounded multiscale coordinate search over the actual aircraft sliders.
+ * The current setup is always a candidate. Launch, venue and other inputs are
+ * copied unchanged, and only tested slider values are returned.
+ */
+export function optimizeAircraft(
+  base: ControlInputs,
+  onProgress?: (progress: OptimizeProgress) => void,
+  controls: SliderSpec[] = SLIDERS.filter(s => s.group !== 'launch'),
+  scales = [0.24, 0.10, 0.035],
+): OptimizeResult {
+  const specs = controls.filter(s => s.group !== 'launch');
+  const total = 1 + 2 * specs.length * scales.length;
+  let best = { ...base }, bestScore = -Infinity, bestTime = 0, done = 0;
+  const cache = new Set<string>();
+  function evaluate(candidate: ControlInputs) {
+    const key = specs.map(s => s.fromDefault(candidate).toFixed(8)).join(',');
+    if (cache.has(key)) return;
+    cache.add(key);
+    const result = simulate(candidate);
+    const score = result.sane ? scoreFlight(result) : -Infinity;
+    done++;
+    if (score > bestScore) {
+      best = { ...candidate };
+      bestScore = score;
+      bestTime = result.flightTime;
+    }
+    onProgress?.({ done, total, bestTime, best: { ...best } });
+  }
+  evaluate(best);
+  for (const scale of scales) {
+    for (const spec of specs) {
+      const center = spec.fromDefault(best);
+      const delta = Math.max(spec.step, scale * (spec.max - spec.min));
+      const origin = { ...best };
+      for (const sign of [-1, 1]) {
+        const raw = center + sign * delta;
+        const value = clamp(spec.min + Math.round((raw - spec.min) / spec.step) * spec.step, spec.min, spec.max);
+        const candidate = { ...origin };
+        spec.toInputs(value, candidate);
+        evaluate(candidate);
+      }
+    }
+  }
+  return { inputs: best, flightTime: bestTime, evaluations: done };
 }

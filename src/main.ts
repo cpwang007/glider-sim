@@ -9,216 +9,8 @@ import { cameraMode, type CamMode, type TrailPoint } from './scene';
 import { INFO_IDS, infoCopy, infoPart, type InfoId } from './info';
 import { configVisual, controlEnds } from './config-guide';
 
-interface SliderSpec {
-  id:
-    | 'cg'
-    | 'decalage'
-    | 'tail'
-    | 'rudder'
-    | 'dihedral'
-    | 'stab'
-    | 'warp'
-    | 'wingInc'
-    | 'ballast'
-    | 'tailArm'
-    | 'tailArea'
-    | 'launch'
-    | 'stretch'
-    | 'bank';
-  group: 'aircraft' | 'launch' | 'advanced';
-  min: number;
-  max: number;
-  step: number;
-  unit: string;
-  fromDefault: (inputs: ControlInputs) => number;
-  toInputs: (value: number, inputs: ControlInputs) => void;
-  format: (value: number) => string;
-}
-
-const SLIDERS: SliderSpec[] = [
-  {
-    id: 'cg',
-    group: 'aircraft',
-    min: 18,
-    max: 62,
-    step: 0.5,
-    unit: '%',
-    fromDefault: (i) => i.cgFraction * 100,
-    toInputs: (v, i) => {
-      i.cgFraction = v / 100;
-    },
-    format: (v) => `${v.toFixed(1)}%`,
-  },
-  {
-    id: 'decalage',
-    group: 'aircraft',
-    min: -2,
-    max: 7,
-    step: 0.1,
-    unit: '°',
-    fromDefault: (i) => i.decalage / DEG,
-    toInputs: (v, i) => {
-      i.decalage = v * DEG;
-    },
-    format: (v) => `${v.toFixed(1)}°`,
-  },
-  {
-    id: 'tail',
-    group: 'advanced',
-    min: -30,
-    max: 40,
-    step: 1,
-    unit: 'mm',
-    fromDefault: (i) => (i.tailHeight ?? 0) * 1000,
-    toInputs: (v, i) => {
-      i.tailHeight = v / 1000;
-    },
-    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(0)} mm`,
-  },
-  {
-    id: 'rudder',
-    group: 'advanced',
-    min: -3,
-    max: 3,
-    step: 0.1,
-    unit: '°',
-    fromDefault: (i) => ((i.rudder ?? DEFAULT_INPUTS.rudder!) / DEG),
-    toInputs: (v, i) => {
-      i.rudder = v * DEG;
-    },
-    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`,
-  },
-  {
-    id: 'dihedral',
-    group: 'advanced',
-    min: 0,
-    max: 10,
-    step: 0.5,
-    unit: '°',
-    fromDefault: (i) => ((i.dihedral ?? DEFAULT_INPUTS.dihedral!) / DEG),
-    toInputs: (v, i) => {
-      i.dihedral = v * DEG;
-    },
-    format: (v) => `${v.toFixed(1)}°`,
-  },
-  {
-    id: 'stab',
-    group: 'advanced',
-    min: -5,
-    max: 5,
-    step: 0.1,
-    unit: '°',
-    fromDefault: (i) => (i.stabTilt ?? 0) / DEG,
-    toInputs: (v, i) => {
-      i.stabTilt = v * DEG;
-    },
-    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`,
-  },
-  {
-    id: 'warp',
-    group: 'advanced',
-    min: -2,
-    max: 2,
-    step: 0.1,
-    unit: '°',
-    fromDefault: (i) => (i.wingWarp ?? 0) / DEG,
-    toInputs: (v, i) => {
-      i.wingWarp = v * DEG;
-    },
-    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`,
-  },
-  {
-    id: 'wingInc',
-    group: 'advanced',
-    min: -2,
-    max: 8,
-    step: 0.1,
-    unit: '°',
-    fromDefault: (i) => (i.wingIncidence ?? i.decalage) / DEG,
-    toInputs: (v, i) => {
-      i.wingIncidence = v * DEG;
-    },
-    format: (v) => `${v.toFixed(1)}°`,
-  },
-  {
-    id: 'ballast',
-    group: 'advanced',
-    min: 0,
-    max: 3,
-    step: 0.1,
-    unit: 'g',
-    fromDefault: (i) => (i.ballast ?? 0) * 1000,
-    toInputs: (v, i) => {
-      i.ballast = v / 1000;
-    },
-    format: (v) => `${v.toFixed(1)} g`,
-  },
-  {
-    id: 'tailArm',
-    group: 'advanced',
-    min: 70,
-    max: 130,
-    step: 1,
-    unit: '%',
-    fromDefault: (i) => (i.tailArmScale ?? 1) * 100,
-    toInputs: (v, i) => {
-      i.tailArmScale = v / 100;
-    },
-    format: (v) => `${v.toFixed(0)}%`,
-  },
-  {
-    id: 'tailArea',
-    group: 'advanced',
-    min: 70,
-    max: 130,
-    step: 1,
-    unit: '%',
-    fromDefault: (i) => (i.tailAreaScale ?? 1) * 100,
-    toInputs: (v, i) => {
-      i.tailAreaScale = v / 100;
-    },
-    format: (v) => `${v.toFixed(0)}%`,
-  },
-  {
-    id: 'launch',
-    group: 'launch',
-    min: 5,
-    max: 75,
-    step: 1,
-    unit: '°',
-    fromDefault: (i) => i.launchAngle / DEG,
-    toInputs: (v, i) => {
-      i.launchAngle = v * DEG;
-    },
-    format: (v) => `${v.toFixed(0)}°`,
-  },
-  {
-    id: 'stretch',
-    group: 'launch',
-    min: 8,
-    max: 26,
-    step: 0.5,
-    unit: 'cm',
-    fromDefault: (i) => i.stretch * 100,
-    toInputs: (v, i) => {
-      i.stretch = v / 100;
-    },
-    format: (v) => `${v.toFixed(1)} cm`,
-  },
-  {
-    id: 'bank',
-    group: 'launch',
-    min: -45,
-    max: 45,
-    step: 1,
-    unit: '°',
-    fromDefault: (i) => (i.bankAngle ?? 0) / DEG,
-    toInputs: (v, i) => {
-      i.bankAngle = v * DEG;
-    },
-    format: (v) => `${v > 0 ? '+' : ''}${v.toFixed(0)}°`,
-  },
-];
+import { SLIDERS, type SliderSpec } from './controls';
+import type { OptimizeMode } from './sim/optimize';
 
 interface Flight {
   n: number;
@@ -227,6 +19,7 @@ interface Flight {
   result: SimResult;
   points: TrailPoint[];
   optimized?: boolean;
+  optimizationMode?: OptimizeMode;
   handToss?: boolean;
   nominalKey: string;
   scattered: boolean;
@@ -245,6 +38,8 @@ const state = {
   flights: [] as Flight[],
   playing: false,
   optimizing: false,
+  optimizeMode: 'launch' as OptimizeMode,
+  optStatus: '' as '' | 'running' | 'done' | 'cancelled' | 'error',
   playT: 0,
   active: -1,
   rate: 1,
@@ -310,8 +105,16 @@ app.innerHTML = `
       <div class="toolbar">
         <button class="launch" type="button" id="launch"></button>
         <button class="opt-btn" type="button" id="optimize"></button>
+        <button class="opt-btn" type="button" id="optimizeAircraft"></button>
         <button class="secondary" type="button" id="trimTest" data-k="trimTest"></button>
+        <button class="secondary" type="button" id="resetAll"></button>
         <button class="reset-exp" type="button" id="clear" data-k="clear"></button>
+      </div>
+      <p class="optimization-hint" id="optimizationHint"></p>
+      <div id="optProgress" class="opt-status" hidden>
+        <div class="opt-bar"><i id="optFill"></i></div>
+        <p id="optText" role="status"></p><p id="optWhy" class="opt-why"></p>
+        <button type="button" class="secondary" id="cancelOptimize"></button>
       </div>
       <div class="tabs" role="group">
         <button type="button" data-tab="aircraft" data-k="groupAircraft"></button>
@@ -335,11 +138,6 @@ app.innerHTML = `
           <p class="line-hint" id="ceilingHint"></p>
           <details class="venue-diagram control-diagram"><summary id="venueDiagramLabel"></summary><div id="venueFigure"></div></details>
           <div id="sliders-launch" class="slider-grid"></div>
-          <div id="optProgress" hidden>
-            <div class="opt-bar"><i id="optFill"></i></div>
-            <p id="optText"></p>
-            <p id="optWhy" class="opt-why"></p>
-          </div>
         </section>
         <section class="tab-page advanced-block">
           <div id="sliders-advanced" class="slider-grid"></div>
@@ -353,7 +151,6 @@ app.innerHTML = `
           <label class="score-n"><span data-k="scoreBefore"></span> <input id="scoreN" type="number" min="1" max="6" step="1" value="2" /> <span data-k="scoreAfter"></span></label>
           <p class="score-note" data-k="scoreNote"></p>
           <p id="scoreLine"></p>
-          <button class="text-btn" type="button" id="resetAll"></button>
           <details>
             <summary data-k="about"></summary>
             <p data-k="aboutBody"></p>
@@ -423,6 +220,7 @@ function paintCeiling() {
 function paintOptWhy() {
   const el = document.querySelector('#optWhy');
   if (!el) return;
+  if (state.optimizeMode === 'aircraft') { el.textContent = ''; return; }
   const note = state.optNote;
   if (!note) {
     el.textContent = '';
@@ -501,12 +299,14 @@ function applyText() {
   paintSketch();
   document.querySelector<HTMLButtonElement>('[data-cam="chase"]')!.textContent = t(state.lang, 'chase');
   document.querySelector<HTMLButtonElement>('[data-cam="side"]')!.textContent = t(state.lang, 'side');
-  document.querySelector('#resetAll')!.textContent = t(state.lang, 'resetAll');
+  document.querySelector('#resetAll')!.textContent = state.lang === 'zh' ? '恢复全部默认值' : 'Reset all defaults';
+  document.querySelector('#optimizationHint')!.textContent = state.lang === 'zh' ? '发射优化固定飞机参数；飞机优化固定发射与场地参数。' : 'Optimize launch keeps the aircraft fixed. Optimize aircraft keeps launch and venue fixed.';
+  document.querySelector('#cancelOptimize')!.textContent = state.lang === 'zh' ? '取消搜索' : 'Cancel search';
   scene.setLanguage(state.lang);
   paintCeiling();
   paintLaunchButton();
   paintOptWhy();
-  if (state.optProgress) showOptimizeProgress(state.optProgress);
+  paintOptimizationStatus();
   paintTabs();
   paintCoach();
   paintLevel();
@@ -562,10 +362,17 @@ function paintLaunchButton() {
     const extra = document.querySelector<HTMLButtonElement>(`#${id}`);
     if (extra) extra.disabled = state.playing || state.optimizing;
   }
+  const aircraft = document.querySelector<HTMLButtonElement>('#optimizeAircraft')!;
   if (opt) {
     opt.disabled = state.playing || state.optimizing;
-    opt.textContent = state.optimizing ? t(state.lang, 'optimizing') : t(state.lang, 'optimize');
+    opt.textContent = state.optimizing && state.optimizeMode === 'launch' ? t(state.lang, 'optimizing') : t(state.lang, 'optimize');
   }
+  aircraft.disabled = state.playing || state.optimizing;
+  aircraft.textContent = state.optimizing && state.optimizeMode === 'aircraft' ? t(state.lang, 'optimizing') : state.lang === 'zh' ? '优化飞机' : 'Optimize aircraft';
+  document.querySelector<HTMLButtonElement>('#resetAll')!.disabled = state.playing || state.optimizing;
+  document.querySelector<HTMLButtonElement>('#clear')!.disabled = state.optimizing;
+  document.querySelector<HTMLButtonElement>('#cancelOptimize')!.hidden = !state.optimizing;
+  for (const control of document.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('[data-input], [data-reset], #ceiling, #scatter, #level, [data-restore]')) control.disabled = state.optimizing;
 }
 
 function gf(newton: number): string {
@@ -824,7 +631,7 @@ function paintTable() {
       const isBest = state.flights.length > 0 && Math.abs(r.flightTime - best) < 0.05;
       const timeCell = r.stillAirborne ? `&gt;${Math.round(MAX_TIME)}` : r.flightTime.toFixed(1);
       return `<tr class="${isBest ? 'best' : ''} ${active === f ? 'active' : ''}" data-n="${f.n}">
-        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${t(state.lang, 'optimizedTag')}</em>` : ''}${f.handToss ? `<em class="opt-tag">${t(state.lang, 'trimTag')}</em>` : ''}</td>
+        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${f.optimizationMode === 'aircraft' ? (state.lang === 'zh' ? '飞机优化' : 'Aircraft optimized') : (state.lang === 'zh' ? '发射优化' : 'Launch optimized')}</em>` : ''}${f.handToss ? `<em class="opt-tag">${t(state.lang, 'trimTag')}</em>` : ''}</td>
         <td class="settings">${settingsCell(f.inputs)}</td>
         <td class="time">${timeCell}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
         <td>${r.distance.toFixed(1)}</td>
@@ -1057,58 +864,91 @@ function onSlider(id: SliderSpec['id'], value: number) {
   }
 }
 
+let optimizeWorker: Worker | null = null;
+let optimizeError = '';
+function paintOptimizationStatus() {
+  const box = document.querySelector<HTMLElement>('#optProgress')!;
+  const fill = document.querySelector<HTMLElement>('#optFill')!;
+  const status = document.querySelector('#optText')!;
+  const zh = state.lang === 'zh';
+  const p = state.optProgress;
+  box.hidden = state.optStatus === '';
+  if (box.hidden) return;
+  const name = state.optimizeMode === 'aircraft' ? (zh ? '飞机优化' : 'Aircraft search') : (zh ? '发射优化' : 'Launch search');
+  const pct = state.optStatus === 'done' ? 100 : p ? Math.min(99, Math.round(100*p.done/Math.max(p.total,1))) : 0;
+  fill.style.width = pct + '%';
+  if (state.optStatus === 'error') status.textContent = (zh ? '搜索失败：' : 'Search failed: ') + optimizeError;
+  else if (state.optStatus === 'cancelled') status.textContent = zh ? '已取消，原参数不变。' : 'Cancelled. Settings unchanged.';
+  else if (state.optStatus === 'done') status.textContent = zh ? name + '完成 · 最佳试飞 ' + (p?.bestTime ?? 0).toFixed(1) + ' s' : name + ' complete · selected flight ' + (p?.bestTime ?? 0).toFixed(1) + ' s';
+  else status.textContent = p ? name + ' · ' + p.done + (zh ? ' 次试飞 · 当前最佳 ' : ' trials · selected time ') + p.bestTime.toFixed(1) + ' s' : name + (zh ? ' · 正在开始…' : ' · starting…');
+  if (state.optStatus === 'running' && state.optimizeMode === 'aircraft') {
+    document.querySelector('#optWhy')!.textContent = zh ? '固定发射仰角、拉伸、倾斜和场地。' : 'Launch angle, stretch, bank and venue remain fixed.';
+  } else if (state.optStatus === 'done' && state.optimizeMode === 'aircraft' && p) {
+    document.querySelector('#optWhy')!.textContent = (zh ? '重心 ' : 'CG ') + (p.best.cgFraction*100).toFixed(1) + '% · ' + (zh ? '安装角差 ' : 'Decalage ') + (p.best.decalage/DEG).toFixed(2) + '° · ' + (zh ? '含进阶参数，见进阶标签。' : 'See Advanced for all tuned settings.');
+  } else if (state.optStatus !== 'done') document.querySelector('#optWhy')!.textContent = '';
+  else paintOptWhy();
+}
 function showOptimizeProgress(progress: OptimizeProgress) {
   state.optProgress = progress;
-  const box = document.querySelector<HTMLElement>('#optProgress')!;
-  box.hidden = false;
-  const fill = document.querySelector<HTMLElement>('#optFill')!;
-  const pct = Math.min(100, (100 * progress.done) / Math.max(progress.total, 1));
-  fill.style.width = `${pct}%`;
-  const angle = (progress.best.launchAngle / DEG).toFixed(0);
-  const stretch = (progress.best.stretch * 100).toFixed(0);
-  const bank = (progress.best.bankAngle ?? 0) / DEG;
-  document.querySelector('#optText')!.textContent = t(state.lang, 'optProgress', {
-    pct: pct.toFixed(0),
-    time: progress.bestTime.toFixed(1),
-    angle,
-    stretch,
-    bank: `${bank > 0 ? '+' : ''}${bank.toFixed(0)}`,
-  });
+  paintOptimizationStatus();
 }
-
-function applyLaunchOptima(inputs: ControlInputs) {
-  const next: Record<SliderSpec['id'], number> = {
-    ...state.values,
-    launch: inputs.launchAngle / DEG,
-    stretch: inputs.stretch * 100,
-    bank: (inputs.bankAngle ?? 0) / DEG,
-  };
-  state.values = next;
+function applyOptima(inputs: ControlInputs, mode: OptimizeMode) {
+  for (const spec of SLIDERS) {
+    if ((mode === 'launch') === (spec.group === 'launch')) state.values[spec.id] = spec.fromDefault(inputs);
+  }
+  if (mode === 'aircraft') {
+    state.level = 'advanced';
+    paintLevel();
+    paintTabs();
+    showHot('cg');
+  }
   for (const spec of SLIDERS) refreshSlider(spec.id);
+  paintChord();
   syncGliderMesh();
+  saveSettings();
   showPose(previewLaunch(inputsFromSliders()));
+  scene.snapCamera();
 }
-
-function startOptimize() {
+function stopOptimization(status: 'cancelled' | 'error', message = '') {
+  optimizeWorker?.terminate();
+  optimizeWorker = null;
+  state.optimizing = false;
+  state.optStatus = status;
+  optimizeError = message;
+  paintLaunchButton();
+  paintOptimizationStatus();
+}
+function startOptimize(mode: OptimizeMode = 'launch') {
   if (state.playing || state.optimizing) return;
+  state.optimizeMode = mode;
   state.optimizing = true;
-  state.tab = 'launch';
+  state.optStatus = 'running';
+  state.optProgress = null;
+  state.optNote = null;
+  state.tab = mode;
   paintTabs();
   paintLaunchButton();
-  const worker = new Worker(new URL('./optimize-worker.ts', import.meta.url), { type: 'module' });
+  paintOptimizationStatus();
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./optimize-worker.ts', import.meta.url), { type: 'module' });
+  } catch (error) {
+    stopOptimization('error', String(error));
+    return;
+  }
+  optimizeWorker = worker;
+  worker.onerror = (event) => { if (optimizeWorker === worker) stopOptimization('error', event.message); };
   worker.onmessage = (event: MessageEvent<{ type: string; progress?: OptimizeProgress; result?: OptimizeResult; message?: string }>) => {
+    if (optimizeWorker !== worker) return;
     const data = event.data;
     if (data.type === 'progress' && data.progress) showOptimizeProgress(data.progress);
-    if (data.type === 'error') {
-      state.optimizing = false;
-      worker.terminate();
-      document.querySelector('#optText')!.textContent = data.message ?? '';
-      paintLaunchButton();
-    }
+    if (data.type === 'error') stopOptimization('error', data.message ?? '');
     if (data.type === 'done' && data.result) {
-      state.optimizing = false;
       worker.terminate();
-      applyLaunchOptima(data.result.inputs);
+      optimizeWorker = null;
+      state.optimizing = false;
+      state.optStatus = 'done';
+      applyOptima(data.result.inputs, mode);
       showOptimizeProgress({
         done: data.result.evaluations,
         total: data.result.evaluations,
@@ -1116,10 +956,10 @@ function startOptimize() {
         best: data.result.inputs,
       });
       paintLaunchButton();
-      launch({ optimized: true });
+      launch({ optimized: true, optimizationMode: mode });
     }
   };
-  worker.postMessage({ type: 'start', base: inputsFromSliders() });
+  worker.postMessage({ type: 'start', base: inputsFromSliders(), mode });
 }
 
 function adviceText(result: SimResult): string {
@@ -1172,9 +1012,9 @@ function paintCoach() {
     : '';
 }
 
-function rememberFlight(inputs: ControlInputs, nominal: ControlInputs, options?: { optimized?: boolean; handToss?: boolean; scattered?: boolean }): Flight {
+function rememberFlight(inputs: ControlInputs, nominal: ControlInputs, options?: { optimized?: boolean; optimizationMode?: OptimizeMode; handToss?: boolean; scattered?: boolean }): Flight {
   const result = simulate(inputs, { handToss: options?.handToss });
-  if (options?.optimized) {
+  if (options?.optimized && options.optimizationMode !== 'aircraft') {
     state.optNote = describeOptimum(inputs, result);
     paintOptWhy();
   }
@@ -1186,6 +1026,7 @@ function rememberFlight(inputs: ControlInputs, nominal: ControlInputs, options?:
     result,
     points: result.samples.map((s) => ({ north: s.north, east: s.east, alt: s.altitude })),
     optimized: options?.optimized,
+    optimizationMode: options?.optimizationMode,
     handToss: options?.handToss,
     nominalKey: settingsKey(nominal),
     scattered: options?.scattered === true,
@@ -1220,10 +1061,10 @@ function playFlight(flight: Flight) {
   document.querySelector<HTMLDivElement>('#result')!.hidden = true;
 }
 
-function launch(options?: { optimized?: boolean; handToss?: boolean }) {
+function launch(options?: { optimized?: boolean; optimizationMode?: OptimizeMode; handToss?: boolean }) {
   if (state.playing || state.optimizing) return;
   const nominal = inputsFromSliders();
-  const scattered = !options?.handToss && state.scatter;
+  const scattered = !options?.handToss && !options?.optimized && state.scatter;
   const inputs = scattered ? scatterInputs(nominal) : nominal;
   playFlight(rememberFlight(inputs, nominal, { ...options, scattered }));
 }
@@ -1387,6 +1228,7 @@ function replayFlight(n: number) {
 }
 
 function restoreFlight(n: number) {
+  if (state.optimizing) return;
   const flight = state.history.find((item) => item.n === n) ?? state.flights.find((item) => item.n === n);
   if (!flight) return;
   for (const spec of SLIDERS) {
@@ -1500,6 +1342,7 @@ document.querySelector('#dismissTry')!.addEventListener('click', () => {
   paintLevel();
 });
 document.querySelector('#playPause')!.addEventListener('click', () => {
+  if (state.optimizing) return;
   const flight = state.flights[state.active];
   if (!flight) return;
   if (!state.playing && state.playT >= flight.result.flightTime - 0.02) state.playT = 0;
@@ -1514,6 +1357,7 @@ document.querySelector('.replay')!.addEventListener('click', (event) => {
   paintReplay();
 });
 document.querySelector('#scrub')!.addEventListener('input', (event) => {
+  if (state.optimizing) return;
   const flight = state.flights[state.active];
   if (!flight) return;
   state.playing = false;
@@ -1546,14 +1390,22 @@ document.querySelector('#compareBody')!.addEventListener('click', (event) => {
   const row = target.closest<HTMLElement>('tr[data-n]');
   if (row?.dataset.n) replayFlight(Number(row.dataset.n));
 });
-document.querySelector('#optimize')!.addEventListener('click', () => startOptimize());
+document.querySelector('#optimize')!.addEventListener('click', () => startOptimize('launch'));
+document.querySelector('#optimizeAircraft')!.addEventListener('click', () => startOptimize('aircraft'));
+document.querySelector('#cancelOptimize')!.addEventListener('click', () => stopOptimization('cancelled'));
 document.querySelector('#resetAll')!.addEventListener('click', () => {
+  if (state.playing || state.optimizing) return;
+  state.optStatus = '';
+  state.optProgress = null;
+  state.optNote = null;
+  paintOptimizationStatus();
+  state.ceiling = DEFAULT_INPUTS.ceilingM ?? 9;
   for (const spec of SLIDERS) state.values[spec.id] = spec.fromDefault(DEFAULT_INPUTS);
   for (const spec of SLIDERS) refreshSlider(spec.id);
-  state.ceiling = 9;
   saveSettings();
   paintCeiling();
-  scene.setVenue(9);
+  paintExplain();
+  scene.setVenue(state.ceiling || null);
   paintChord();
   syncGliderMesh();
   if (!state.playing) {

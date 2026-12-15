@@ -1,9 +1,10 @@
 import type { ControlInputs } from './sim/aircraft';
-import { optimizeLaunch, type OptimizeProgress, type OptimizeResult } from './sim/optimize';
+import { optimizeAircraft, optimizeLaunch, type OptimizeMode, type OptimizeProgress, type OptimizeResult } from './sim/optimize';
 
 interface StartMessage {
   type: 'start';
   base: ControlInputs;
+  mode?: OptimizeMode;
 }
 
 const ctx = self as unknown as {
@@ -14,9 +15,10 @@ const ctx = self as unknown as {
 ctx.onmessage = (event) => {
   if (event.data.type !== 'start') return;
   try {
-    const result: OptimizeResult = optimizeLaunch(event.data.base, undefined, undefined, (progress: OptimizeProgress) => {
-      ctx.postMessage({ type: 'progress', progress });
-    });
+    const onProgress = (progress: OptimizeProgress) => ctx.postMessage({ type: 'progress', progress });
+    const result: OptimizeResult = event.data.mode === 'aircraft'
+      ? optimizeAircraft(event.data.base, onProgress)
+      : optimizeLaunch(event.data.base, undefined, undefined, onProgress);
     ctx.postMessage({ type: 'done', result });
   } catch (error) {
     ctx.postMessage({
