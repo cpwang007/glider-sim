@@ -333,6 +333,7 @@ app.innerHTML = `
         <section class="tab-page launch-block">
           <div class="ceiling" data-slider="ceiling"><span class="name"><strong data-k="ceiling"></strong><span class="term" data-k="ceilingTerm"></span></span><select id="ceiling"></select></div>
           <p class="line-hint" id="ceilingHint"></p>
+          <details class="venue-diagram control-diagram"><summary id="venueDiagramLabel"></summary><div id="venueFigure"></div></details>
           <div id="sliders-launch" class="slider-grid"></div>
           <div id="optProgress" hidden>
             <div class="opt-bar"><i id="optFill"></i></div>
@@ -415,6 +416,8 @@ function paintCeiling() {
   ];
   sel.innerHTML = options.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
   sel.value = String(state.ceiling);
+  document.querySelector('#venueDiagramLabel')!.textContent = state.lang === 'zh' ? '查看场地图解' : 'View venue diagram';
+  document.querySelector('#venueFigure')!.innerHTML = configVisual('ceiling', state.ceiling, state.lang);
 }
 
 function paintOptWhy() {
@@ -926,7 +929,7 @@ function sliderHtml(spec: SliderSpec): string {
       <div class="range-endpoints"><span class="range-low"></span><span class="range-high"></span></div>
       <div class="control-meta"><span class="default-caption"></span></div>
       ${extra}
-      <details class="control-diagram"><summary class="diagram-toggle"></summary><div class="inline-figure"></div></details>
+      <details class="control-diagram"${spec.id === 'launch' ? ' open' : ''}><summary class="diagram-toggle"></summary><div class="inline-figure"></div></details>
     </div>`;
 }
 
@@ -1333,6 +1336,7 @@ document.querySelector('#result')!.addEventListener('click', (event) => {
 });
 document.querySelector('#ceiling')!.addEventListener('change', (event) => {
   state.ceiling = Number((event.target as HTMLSelectElement).value);
+  paintCeiling();
   showHot('ceiling');
   saveSettings();
   scene.setVenue(state.ceiling > 0 ? state.ceiling : null);

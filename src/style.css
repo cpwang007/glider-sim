@@ -764,3 +764,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
  .view-col > .explainer { order: 4; }
  .explainer.has-info #explainBody { grid-template-columns: 1fr; }
 }
+
+/* Results stay ahead of the guide during replay. */
+.view-col > .explainer { order: 3; }
+.venue-diagram { margin: 4px 0 12px; }
+@media(max-width:900px){.view-col > .explainer {order:4;}}
