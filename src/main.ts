@@ -6,7 +6,8 @@ import { describeOptimum, type OptimizeProgress, type OptimizeResult, type Optim
 import { eventScore, judgeChallenges, scatterInputs, settingsKey, trimAdvice } from './sim/coach';
 import { t, type Key, type Lang } from './i18n';
 import { cameraMode, type CamMode, type TrailPoint } from './scene';
-import { INFO_IDS, infoCopy, infoDiagram, infoPart, planeSketch, type InfoId } from './info';
+import { INFO_IDS, infoCopy, infoPart, type InfoId } from './info';
+import { configVisual, controlEnds } from './config-guide';
 
 interface SliderSpec {
   id:
@@ -262,7 +263,7 @@ const state = {
   level: 'beginner' as 'beginner' | 'advanced',
   hintDismissed: false,
   sort: 'order' as 'order' | 'time' | 'dist' | 'height',
-  hot: null as InfoId | null,
+  hot: 'launch' as InfoId | null,
   pinned: false,
 };
 
@@ -287,7 +288,7 @@ app.innerHTML = `
         </div>
       </div>
         <aside id="explainer" class="explainer" aria-live="polite">
-          <h2 data-k="whatIsThis"></h2>
+          <h2 id="guideHeading"></h2>
           <div id="explainBody"></div>
         </aside>
         <div class="result" id="result" hidden></div>
@@ -451,16 +452,16 @@ function paintExplain() {
     return;
   }
   const copy = infoCopy(state.lang, state.hot);
-  const termKey = `${state.hot}Term` as Key;
+  const current = state.hot === 'ceiling' ? (state.ceiling ? state.ceiling + ' m' : t(state.lang, 'ceilingNone')) : SLIDERS.find(s => s.id === state.hot)!.format(infoValue(state.hot));
   body.innerHTML = `
-    <p class="explain-name"><b>${t(state.lang, state.hot)}</b> <span>${t(state.lang, termKey)}</span></p>
-    <div class="explain-fig">${infoDiagram(state.hot, infoValue(state.hot), state.lang)}</div>
-    <p class="explain-more">${t(state.lang, `${state.hot}Hint` as Key)}</p>
-    <p class="explain-tip"><b>${t(state.lang, 'explainTip')}</b> ${copy.tip}</p>`;
+    <div class="guide-title"><strong>${t(state.lang, state.hot)}</strong><span>${current}</span></div>
+    <div class="explain-fig">${configVisual(state.hot, infoValue(state.hot), state.lang)}</div>
+    <div class="guide-copy"><p class="guide-definition">${copy.what}</p><h3>${state.lang === 'zh' ? '对飞行的影响' : 'What changes in flight'}</h3><p>${copy.more}</p><h3>${state.lang === 'zh' ? '试一试' : 'Try this'}</h3><p>${copy.tip}</p></div>`;
 }
 
 function applyText() {
   document.documentElement.lang = state.lang;
+  document.querySelector('#guideHeading')!.textContent = state.lang === 'zh' ? '配置图解' : 'Configuration guide';
   document.querySelector('#flightActions')!.textContent = state.lang === 'zh' ? '操作' : 'Actions';
   document.querySelector('#ceiling')!.setAttribute('aria-label', t(state.lang, 'ceiling'));
   document.title = t(state.lang, 'title');
@@ -478,6 +479,11 @@ function applyText() {
     if (term) term.textContent = t(state.lang, `${spec.id}Term` as Key);
     const hint = t(state.lang, `${spec.id}Hint` as Key);
     block.querySelector('.hint')!.textContent = hint;
+    const [low, high] = controlEnds(spec.id, state.lang);
+    block.querySelector('.range-low')!.textContent = low;
+    block.querySelector('.range-high')!.textContent = high;
+    block.querySelector('.diagram-toggle')!.textContent = state.lang === 'zh' ? '查看图解' : 'View diagram';
+    block.querySelector('.default-caption')!.textContent = (state.lang === 'zh' ? '默认 ' : 'Default ') + spec.format(spec.fromDefault(DEFAULT_INPUTS));
     block.title = hint;
     block.querySelector<HTMLButtonElement>('.icon-btn')!.setAttribute('aria-label', t(state.lang, 'resetOne'));
     block.querySelector<HTMLButtonElement>('.icon-btn')!.textContent = '↺';
@@ -508,24 +514,9 @@ function applyText() {
 function paintSketch() {
   const host = document.querySelector('#planeSketch');
   if (!host) return;
-  const part = state.hot ? infoPart(state.hot) : null;
-  host.innerHTML = planeSketch(
-    {
-      cg: state.values.cg,
-      dec: state.values.decalage,
-      tail: state.values.tail,
-      rudder: state.values.rudder,
-      dihedral: state.values.dihedral,
-      stab: state.values.stab,
-      warp: state.values.warp,
-      wing: state.values.wingInc,
-      ballast: state.values.ballast,
-      arm: state.values.tailArm,
-      area: state.values.tailArea,
-    },
-    part,
-    state.lang,
-  );
+  const ac = buildAircraft(inputsFromSliders());
+  const zh = state.lang === 'zh';
+  host.innerHTML = `<div class="airframe-summary"><div><span>${zh ? '实际重心' : 'Actual CG'}</span><strong>${(ac.cgFraction*100).toFixed(1)}%</strong></div><div><span>${zh ? '静态裕度' : 'Static margin'}</span><strong>${(ac.staticMargin*100).toFixed(1)}%</strong></div></div>`;
 }
 
 function showHot(id: InfoId | null) {
@@ -932,7 +923,10 @@ function sliderHtml(spec: SliderSpec): string {
         <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${state.values[spec.id]}" data-input="${spec.id}" />
         <i class="tick" data-tick="${spec.id}"></i>
       </div>
+      <div class="range-endpoints"><span class="range-low"></span><span class="range-high"></span></div>
+      <div class="control-meta"><span class="default-caption"></span></div>
       ${extra}
+      <details class="control-diagram"><summary class="diagram-toggle"></summary><div class="inline-figure"></div></details>
     </div>`;
 }
 
@@ -1015,10 +1009,13 @@ function refreshSlider(id: SliderSpec['id']) {
   input.setAttribute('aria-valuemax', String(spec.max));
   input.setAttribute('aria-valuenow', String(state.values[id]));
   input.setAttribute('aria-valuetext', text);
+  const inline = input.closest('.slider')?.querySelector('.inline-figure');
+  if (inline) inline.innerHTML = configVisual(id, state.values[id], state.lang);
   if (id === 'dihedral') input.title = t(state.lang, 'dihedralHint');
   if (id === 'cg') paintMargin();
   if (id === 'rudder') paintRudder();
   if (state.hot === id) showHot(id as InfoId);
+  else paintSketch();
 }
 
 function onSlider(id: SliderSpec['id'], value: number) {
@@ -1284,13 +1281,7 @@ function controlId(target: EventTarget | null): InfoId | null {
 
 document.querySelector('.panel')!.addEventListener('pointerover', (event) => {
   const id = controlId(event.target);
-  if (id) showHot(id);
-});
-document.querySelector('.panel')!.addEventListener('pointerout', (event) => {
-  if (!controlId(event.target)) return;
-  if (controlId((event as PointerEvent).relatedTarget)) return;
-  if (state.pinned) return;
-  showHot(null);
+  if (id && (event as PointerEvent).pointerType === 'mouse' && id !== state.hot && !state.pinned) showHot(id);
 });
 document.querySelector('.panel')!.addEventListener('focusin', (event) => {
   const id = controlId(event.target);
@@ -1308,13 +1299,12 @@ document.addEventListener('pointerdown', (event) => {
   const target = event.target as HTMLElement;
   if (target.closest('[data-slider]') || target.closest('#explainer')) return;
   state.pinned = false;
-  showHot(null);
 });
 document.querySelector('.panel')!.addEventListener('click', (event) => {
   const row = (event.target as HTMLElement).closest<HTMLElement>('[data-slider]');
   if (row?.dataset.slider && INFO_IDS.includes(row.dataset.slider as InfoId)) {
     const input = row.querySelector<HTMLInputElement>('input[type="range"], select');
-    if (event.target !== input) input?.focus();
+    if (event.target !== input && !(event.target as HTMLElement).closest('button, details, summary, select')) input?.focus();
   }
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-reset]');
   if (!btn?.dataset.reset) return;
@@ -1330,7 +1320,10 @@ document.querySelector('.tabs')!.addEventListener('click', (event) => {
   const name = btn.dataset.tab;
   if (name !== 'aircraft' && name !== 'launch' && name !== 'advanced' && name !== 'scene') return;
   state.tab = name;
+  state.pinned = false;
   paintTabs();
+  const first = SLIDERS.find(s => s.group === name);
+  if (first) showHot(first.id);
 });
 document.querySelector('#result')!.addEventListener('click', (event) => {
   const btn = (event.target as HTMLElement).closest('[data-dismiss]');

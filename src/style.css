@@ -722,3 +722,45 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
+
+
+/* Configuration guide: visual anchors beside each input, with a larger reference card. */
+.layout { grid-template-columns: minmax(0,1fr) minmax(355px,440px); }
+.view-col > .explainer { order: 0; }
+.stage { order: 0; }
+.explainer.has-info #explainBody { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px 20px; align-items: start; }
+.guide-title { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 7px 0 10px; }
+.guide-title strong { font-size: 1.2rem; }
+.guide-title span { font-size: 1.15rem; font-weight: 750; color: var(--teal-dark); font-variant-numeric: tabular-nums; }
+.explain-fig { grid-row: auto; min-width: 0; }
+.config-figure { margin: 0; background: #f4f8fa; border: 1px solid #dce5eb; border-radius: 12px; padding: 12px; }
+.config-figure figcaption { font-size: .8rem; font-weight: 700; color: #435b70; line-height: 1.4; }
+.config-figure svg, .explain-fig .config-figure svg { width: 100%; height: auto; display: block; background: transparent; }
+.config-figure p { font-size: .78rem; line-height: 1.45; margin: 5px 0 0; color: var(--muted); }
+.guide-copy { color: var(--ink); font-size: .9rem; line-height: 1.5; }
+.guide-copy p { margin: 0 0 10px; }
+.guide-copy h3 { font-size: .8rem; color: var(--teal-dark); margin: 0 0 3px; }
+.guide-definition { font-weight: 600; }
+.slider { padding: 10px 10px 12px; gap: 3px 8px; }
+.slider .name { display: block; }
+.slider .name strong { display: block; font-size: .95rem; line-height: 1.3; }
+.slider .term { display: block; font-size: .72rem; margin-top: 2px; }
+.slider .hint { grid-row: 5; font-size: .8rem; line-height: 1.45; margin: 3px 0 1px; }
+.slider .range { margin-top: 4px; }
+.range-endpoints { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; color: #344e61; font-size: .76rem; line-height: 1.35; font-weight: 650; }
+.range-high { text-align: right; }
+.control-meta { grid-column: 1 / -1; grid-row: 4; text-align: center; font-size: .73rem; color: var(--muted); }
+.control-diagram { grid-column: 1 / -1; margin: 4px 0 0; }
+.control-diagram summary { color: var(--teal-dark); font-size: .79rem; font-weight: 700; cursor: pointer; padding: 6px 0; }
+.control-diagram .config-figure { margin-top: 5px; background: white; }
+.airframe-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 8px; }
+.airframe-summary div { background: #eef5f7; border-radius: 8px; padding: 8px 10px; }
+.airframe-summary span { display: block; font-size: .74rem; color: var(--muted); }
+.airframe-summary strong { display: block; font-size: 1.1rem; color: var(--teal-dark); font-variant-numeric: tabular-nums; }
+@media (min-width: 901px) and (max-width: 1200px) {
+ .explainer.has-info #explainBody { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+ .view-col > .explainer { order: 4; }
+ .explainer.has-info #explainBody { grid-template-columns: 1fr; }
+}
