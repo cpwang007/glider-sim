@@ -577,7 +577,7 @@ function gf(newton: number): string {
 
 function paintHud(sample: Sample | null) {
   const hud = document.querySelector<HTMLElement>('#hud')!;
-  const weight = ((state.flights[state.active]?.result.aircraft.mass ?? buildAircraft(inputsFromSliders()).mass) * 1000).toFixed(1);
+  const weight = (buildAircraft(inputsFromSliders()).mass * 1000).toFixed(1);
   if (!sample) {
     hud.innerHTML = '';
     delete hud.dataset.renderKey;

@@ -51,7 +51,6 @@ export interface GliderSpec {
   wingWarp?: number;
 }
 
-const MAX_PTS = 1200;
 
 function nedToThree(north: number, east: number, down: number): THREE.Vector3 {
   return new THREE.Vector3(north, -down, east);
@@ -306,7 +305,7 @@ export function createScene(host: HTMLElement): SceneHandle {
   }
 
   function ribbon(points: TrailPoint[], count: number, style: 'air' | 'ground'): THREE.BufferGeometry {
-    const n = Math.min(count, points.length, MAX_PTS);
+    const n = Math.min(count, points.length);
     const positions = new Float32Array(Math.max(n, 2) * 6);
     const indices: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -361,7 +360,7 @@ export function createScene(host: HTMLElement): SceneHandle {
       air.geometry = ribbon(points, points.length, 'air');
       ground.geometry = ribbon(points, points.length, 'ground');
     }
-    const n = Math.max(0, Math.min(count, points.length, MAX_PTS));
+    const n = Math.max(0, Math.min(count, points.length));
     if (pair.source !== points) {
       pair.air.geometry.dispose();
       pair.ground.geometry.dispose();
