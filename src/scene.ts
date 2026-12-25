@@ -158,7 +158,10 @@ export function createScene(host: HTMLElement): SceneHandle {
     }
   }
 
+  let venue: number | null | undefined;
   function setVenue(ceilingM: number | null) {
+    if (venue === ceilingM) return;
+    venue = ceilingM;
     clearGym();
     if (!ceilingM || ceilingM <= 0) {
       gym.visible = false;
@@ -270,6 +273,7 @@ export function createScene(host: HTMLElement): SceneHandle {
     hStab.userData.part = 'tail';
     hStab.position.set(spec.tailX, spec.tailHeight, 0);
     hStab.rotation.x = spec.stabTilt ?? 0;
+    hStab.rotation.z = (spec.wingIncidence ?? spec.decalage) - spec.decalage;
     const vStab = new THREE.Mesh(new THREE.BoxGeometry(spec.tailChord * 0.85, 0.055, thick), finMat);
     vStab.userData.part = 'fin';
     vStab.position.set(spec.tailX, spec.tailHeight + 0.03, 0);

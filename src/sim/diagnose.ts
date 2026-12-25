@@ -39,6 +39,8 @@ export interface Sample {
   bank: number;
 }
 
+export const STALL_THRESHOLD = 0.55;
+
 export interface Diagnosis {
   id: DiagnosisId;
   stallTime: number;
@@ -95,7 +97,7 @@ export function diagnose(
     maxAlt = Math.max(maxAlt, s.altitude);
     maxNose = Math.max(maxNose, s.noseElev);
     minUpright = Math.min(minUpright, s.upright);
-    if (i > 0 && s.stall > 0.55) {
+    if (i > 0 && s.stall > STALL_THRESHOLD) {
       stallTime += s.t - samples[i - 1]!.t;
     }
   }

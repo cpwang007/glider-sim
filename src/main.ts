@@ -1,3 +1,4 @@
+import { drawProfile } from './replay';
 import { DEFAULT_INPUTS, buildAircraft, circleEstimate, type ControlInputs } from './sim/aircraft';
 import type { DiagnosisId, Sample } from './sim/diagnose';
 import { DEG } from './sim/math';
@@ -93,8 +94,18 @@ app.innerHTML = `
           <button type="button" data-rate="0.5">0.5×</button>
           <button type="button" data-rate="1">1×</button>
           <button type="button" data-rate="2">2×</button>
-          <input id="scrub" type="range" min="0" max="1000" step="1" value="0" />
+          <span class="rate-readout" id="vertical"></span>
           <output id="replayTime" for="scrub"></output>
+          <div class="profile-label"><strong id="profileTitle"></strong><span data-k="scrub"></span></div>
+          <div class="profile">
+            <span id="profileTop"></span><span>0</span>
+            <div class="plot">
+              <svg id="altitudeGraph" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <i id="cursor"></i>
+              <input id="scrub" type="range" min="0" max="1000" step="1" value="0" />
+            </div>
+          </div>
+          <div id="events"></div>
         </div>
     </div>
     <aside class="panel">
@@ -312,7 +323,7 @@ function applyText() {
   paintLevel();
   paintReplay();
   for (const spec of SLIDERS) refreshSlider(spec.id);
-  paintHud(currentSample());
+  showPose(currentSample());
   paintResult();
   paintTable();
   paintChord();
@@ -384,7 +395,8 @@ function gf(newton: number): string {
 
 function paintHud(sample: Sample | null) {
   const hud = document.querySelector<HTMLElement>('#hud')!;
-  const weight = (buildAircraft(inputsFromSliders()).mass * 1000).toFixed(1);
+  const ac = state.flights[state.active]?.result.aircraft ?? buildAircraft(inputsFromSliders());
+  const weight = (ac.mass * 1000).toFixed(1);
   if (!sample) {
     hud.innerHTML = '';
     delete hud.dataset.renderKey;
@@ -548,8 +560,13 @@ function paintReplay() {
   const flight = state.flights[state.active];
   if (bar.hidden !== !flight) bar.hidden = !flight;
   if (flight) {
+    const key = flight.n + state.lang;
+    if (bar.dataset.profile !== key) {
+      drawProfile(flight.result, flight.n, state.lang);
+      bar.dataset.profile = key;
+    }
     const clock = document.querySelector<HTMLOutputElement>('#replayTime')!;
-    const time = `${Math.min(state.playT, flight.result.flightTime).toFixed(1)} / ${flight.result.flightTime.toFixed(1)} s`;
+    const time = `${state.playT.toFixed(2)} / ${flight.result.flightTime.toFixed(2)} s`;
     if (clock.textContent !== time) clock.textContent = time;
   }
   const button = document.querySelector('#playPause')!;
@@ -560,12 +577,13 @@ function paintReplay() {
     if (rate.getAttribute('aria-pressed') !== pressed) rate.setAttribute('aria-pressed', pressed);
   }
   const scrub = document.querySelector<HTMLInputElement>('#scrub');
-  if (flight && scrub && document.activeElement !== scrub) {
+  if (flight && scrub) {
     const max = Math.max(flight.result.flightTime, 0.01);
     const value = String(Math.round((1000 * Math.min(state.playT, max)) / max));
+    document.querySelector<HTMLElement>('#cursor')!.style.left = Number(value) / 10 + '%';
     if (scrub.value !== value) scrub.value = value;
     const label = t(state.lang, 'scrub');
-    const valueText = `${Math.min(state.playT, flight.result.flightTime).toFixed(1)} s`;
+    const valueText = `${state.playT.toFixed(2)} s`;
     if (scrub.getAttribute('aria-label') !== label) scrub.setAttribute('aria-label', label);
     if (scrub.getAttribute('aria-valuetext') !== valueText) scrub.setAttribute('aria-valuetext', valueText);
   }
@@ -631,7 +649,7 @@ function paintTable() {
       const isBest = state.flights.length > 0 && Math.abs(r.flightTime - best) < 0.05;
       const timeCell = r.stillAirborne ? `&gt;${Math.round(MAX_TIME)}` : r.flightTime.toFixed(1);
       return `<tr class="${isBest ? 'best' : ''} ${active === f ? 'active' : ''}" data-n="${f.n}">
-        <td class="run"><i class="swatch" style="background:${f.color}"></i>${f.n}${f.optimized ? `<em class="opt-tag">${f.optimizationMode === 'aircraft' ? (state.lang === 'zh' ? '飞机优化' : 'Aircraft optimized') : (state.lang === 'zh' ? '发射优化' : 'Launch optimized')}</em>` : ''}${f.handToss ? `<em class="opt-tag">${t(state.lang, 'trimTag')}</em>` : ''}</td>
+        <td class="run"><button type="button" data-replay="${f.n}" aria-label="${t(state.lang, 'play')} #${f.n}"><i class="swatch" style="background:${f.color}"></i>${f.n} ▷</button>${f.optimized ? `<em class="opt-tag">${f.optimizationMode === 'aircraft' ? (state.lang === 'zh' ? '飞机优化' : 'Aircraft optimized') : (state.lang === 'zh' ? '发射优化' : 'Launch optimized')}</em>` : ''}${f.handToss ? `<em class="opt-tag">${t(state.lang, 'trimTag')}</em>` : ''}</td>
         <td class="settings">${settingsCell(f.inputs)}</td>
         <td class="time">${timeCell}<small>s</small>${isBest ? `<em>${t(state.lang, 'bestTime')}</em>` : ''}</td>
         <td>${r.distance.toFixed(1)}</td>
@@ -648,25 +666,27 @@ function paintTable() {
   }
 }
 
-function currentSample(): Sample | null {
+function currentSample(): Sample {
   const flight = state.flights[state.active];
   if (!flight) return previewLaunch(inputsFromSliders());
   return sampleAt(flight.result.samples, state.playT);
 }
 
-function sampleAt(samples: Sample[], time: number): Sample {
-  if (time <= samples[0]!.t) return samples[0]!;
-  const last = samples[samples.length - 1]!;
-  if (time >= last.t) return last;
+function sampleIndex(samples: Sample[], time: number) {
   let lo = 0;
-  let hi = samples.length - 1;
+  let hi = samples.length;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
     if (samples[mid]!.t <= time) lo = mid;
     else hi = mid;
   }
+  return lo;
+}
+
+function sampleAt(samples: Sample[], time: number, lo = sampleIndex(samples, time)): Sample {
+  if (lo === samples.length - 1 || time <= samples[lo]!.t) return samples[lo]!;
   const a = samples[lo]!;
-  const b = samples[hi]!;
+  const b = samples[lo + 1]!;
   const u = (time - a.t) / Math.max(b.t - a.t, 1e-6);
   return {
     ...a,
@@ -674,6 +694,7 @@ function sampleAt(samples: Sample[], time: number): Sample {
     north: a.north + (b.north - a.north) * u,
     east: a.east + (b.east - a.east) * u,
     altitude: a.altitude + (b.altitude - a.altitude) * u,
+    climbRate: a.climbRate + (b.climbRate - a.climbRate) * u,
     speed: a.speed + (b.speed - a.speed) * u,
     alphaWing: a.alphaWing + (b.alphaWing - a.alphaWing) * u,
     lift: a.lift + (b.lift - a.lift) * u,
@@ -706,10 +727,13 @@ function slerp(a: Sample['quat'], b: Sample['quat'], u: number): Sample['quat'] 
 function showPose(sample: Sample) {
   scene.setPose(sample.north, sample.east, sample.altitude, sample.quat);
   paintHud(sample);
+  const vertical = document.querySelector('#vertical')!;
+  const rate = Math.abs(sample.climbRate) < 0.05 ? 0 : sample.climbRate;
+  const text = t(state.lang, 'vertical') + ' ' + signed(rate, 1, ' m/s');
+  if (vertical.textContent !== text) vertical.textContent = text;
 }
 
-function syncGliderMesh() {
-  const ac = buildAircraft(inputsFromSliders());
+function syncGliderMesh(ac = buildAircraft(inputsFromSliders())) {
   scene.rebuildGlider({
     span: ac.span,
     chord: ac.chord,
@@ -852,16 +876,27 @@ function onSlider(id: SliderSpec['id'], value: number) {
   refreshSlider(id);
   if (INFO_IDS.includes(id as InfoId) && state.hot !== id) showHot(id as InfoId);
   saveSettings();
-  if (id === 'cg' || id === 'decalage' || id === 'tail' || id === 'rudder' || id === 'dihedral' || id === 'stab' || id === 'warp' || id === 'wingInc' || id === 'tailArm' || id === 'tailArea' || id === 'ballast') {
-    if (id === 'cg') paintChord();
-    syncGliderMesh();
+  if (id === 'cg') paintChord();
+  if (!state.playing) previewSettings(!['launch', 'bank', 'stretch'].includes(id));
+}
+
+// Leave a paused replay when editing. A running replay always shows its
+// recorded aircraft and venue, even while setting up the next launch.
+function previewSettings(rebuild = true) {
+  const flight = state.flights[state.active];
+  if (flight) {
+    scene.setTrail(flight.n, flight.color, flight.points, flight.points.length);
+    scene.emphasize(null);
+    state.active = -1;
+    paintReplay();
+    paintResult();
+    paintTable();
   }
-  if (!state.playing) {
-    scene.setChaseWide(false);
-    const sample = previewLaunch(inputsFromSliders());
-    showPose(sample);
-    scene.snapCamera();
-  }
+  if (rebuild || flight) syncGliderMesh();
+  scene.setVenue(state.ceiling || null);
+  scene.setChaseWide(false);
+  showPose(previewLaunch(inputsFromSliders()));
+  scene.snapCamera();
 }
 
 let optimizeWorker: Worker | null = null;
@@ -1054,7 +1089,10 @@ function playFlight(flight: Flight) {
   }
   scene.setTrail(flight.n, flight.color, flight.points, 1);
   scene.emphasize(flight.n);
-  syncGliderMesh();
+  scene.setVenue(flight.inputs.ceilingM ?? null);
+  syncGliderMesh(flight.result.aircraft);
+  showPose(flight.result.samples[0]!);
+  paintReplay();
   paintLaunchButton();
   paintTable();
   paintCoach();
@@ -1094,6 +1132,7 @@ function finishPlayback() {
   paintResult();
   paintTable();
   paintCoach();
+  paintReplay();
 }
 
 let last = performance.now();
@@ -1104,15 +1143,11 @@ function frame(now: number) {
   if (state.playing) {
     const flight = state.flights[state.active];
     if (flight) {
-      state.playT = Math.min(flight.result.flightTime, state.playT + dt * state.rate);
-      const sample = sampleAt(flight.result.samples, state.playT);
-      showPose(sample);
-      const count = flight.result.samples.filter((s) => s.t <= state.playT).length;
-      scene.setTrail(flight.n, flight.color, flight.points, Math.max(1, count));
+      showFlightAt(flight, state.playT + dt * state.rate);
       if (state.playT >= flight.result.flightTime) finishPlayback();
     }
   }
-  if (now - lastReplayPaint >= 100) {
+  if (state.playing && now - lastReplayPaint >= 50) {
     paintReplay();
     lastReplayPaint = now;
   }
@@ -1199,32 +1234,20 @@ document.querySelector('#ceiling')!.addEventListener('change', (event) => {
   paintCeiling();
   showHot('ceiling');
   saveSettings();
-  scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
-  if (!state.playing) {
-    showPose(previewLaunch(inputsFromSliders()));
-    scene.snapCamera();
-  }
+  if (!state.playing) previewSettings(false);
 });
 function showFlightAt(flight: Flight, time: number) {
   state.playT = Math.max(0, Math.min(time, flight.result.flightTime));
-  const sample = sampleAt(flight.result.samples, state.playT);
-  showPose(sample);
-  const count = flight.result.samples.filter((s) => s.t <= state.playT).length;
-  scene.setTrail(flight.n, flight.color, flight.points, Math.max(1, count));
-  scene.emphasize(flight.n);
+  const index = sampleIndex(flight.result.samples, state.playT);
+  showPose(sampleAt(flight.result.samples, state.playT, index));
+  scene.setTrail(flight.n, flight.color, flight.points, index + 1);
 }
 
 function replayFlight(n: number) {
   const index = state.flights.findIndex((flight) => flight.n === n);
   if (index < 0 || state.optimizing) return;
-  state.active = index;
-  state.playing = true;
-  state.resultOpen = false;
-  scene.setChaseWide(false);
-  showFlightAt(state.flights[index]!, 0);
-  paintLaunchButton();
-  paintTable();
-  paintResult();
+  playFlight(state.flights[index]!);
+  stage.scrollIntoView({ block: 'nearest' });
 }
 
 function restoreFlight(n: number) {
@@ -1237,15 +1260,11 @@ function restoreFlight(n: number) {
   state.ceiling = flight.inputs.ceilingM && flight.inputs.ceilingM > 0 ? flight.inputs.ceilingM : 0;
   for (const spec of SLIDERS) refreshSlider(spec.id);
   paintCeiling();
-  scene.setVenue(state.ceiling > 0 ? state.ceiling : null);
   paintChord();
-  syncGliderMesh();
   saveSettings();
-  if (!state.playing) {
-    scene.setChaseWide(false);
-    showPose(previewLaunch(inputsFromSliders()));
-    scene.snapCamera();
-  }
+  state.playing = false;
+  previewSettings();
+  paintLaunchButton();
 }
 
 function deleteFlight(n: number) {
@@ -1255,13 +1274,15 @@ function deleteFlight(n: number) {
   state.history = state.history.filter((flight) => flight.n !== n);
   state.attemptTimes = state.history.map((flight) => flight.result.flightTime);
   if (state.active < 0) {
-    state.active = state.flights.length - 1;
     state.playing = false;
+    previewSettings();
   }
   scene.clearTrails();
   for (const older of state.flights) scene.setTrail(older.n, older.color, older.points, older.points.length);
   const active = state.flights[state.active];
   scene.emphasize(active ? active.n : null);
+  if (active) showFlightAt(active, state.playT);
+  paintReplay();
   paintLaunchButton();
   paintTable();
   paintResult();
@@ -1345,9 +1366,13 @@ document.querySelector('#playPause')!.addEventListener('click', () => {
   if (state.optimizing) return;
   const flight = state.flights[state.active];
   if (!flight) return;
-  if (!state.playing && state.playT >= flight.result.flightTime - 0.02) state.playT = 0;
+  if (!state.playing && state.playT >= flight.result.flightTime) state.playT = 0;
   state.playing = !state.playing;
-  if (state.playing) scene.setChaseWide(false);
+  if (state.playing) {
+    scene.setChaseWide(false);
+    paintResult();
+  }
+  paintReplay();
   paintLaunchButton();
 });
 document.querySelector('.replay')!.addEventListener('click', (event) => {
@@ -1356,14 +1381,23 @@ document.querySelector('.replay')!.addEventListener('click', (event) => {
   state.rate = Number(btn.dataset.rate);
   paintReplay();
 });
-document.querySelector('#scrub')!.addEventListener('input', (event) => {
-  if (state.optimizing) return;
+function seek(time: number) {
   const flight = state.flights[state.active];
-  if (!flight) return;
+  if (!flight || state.optimizing) return;
   state.playing = false;
-  const fraction = Number((event.target as HTMLInputElement).value) / 1000;
-  showFlightAt(flight, fraction * flight.result.flightTime);
+  scene.setChaseWide(false);
+  showFlightAt(flight, time);
+  if (state.playT === flight.result.flightTime) paintResult();
   paintLaunchButton();
+  paintReplay();
+}
+document.querySelector('#events')!.addEventListener('click', event => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-time]');
+  if (btn) seek(Number(btn.dataset.time));
+});
+document.querySelector('#scrub')!.addEventListener('input', (event) => {
+  const flight = state.flights[state.active];
+  if (flight) seek(Number((event.target as HTMLInputElement).value) / 1000 * flight.result.flightTime);
 });
 document.querySelector('.tools')!.addEventListener('click', (event) => {
   const sort = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-sort]');
@@ -1376,6 +1410,11 @@ document.querySelector('#copyCsv')!.addEventListener('click', () => shareCsv(tru
 document.querySelector('#exportCsv')!.addEventListener('click', () => shareCsv(false));
 document.querySelector('#compareBody')!.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  const replay = target.closest<HTMLElement>('[data-replay]');
+  if (replay?.dataset.replay) {
+    replayFlight(Number(replay.dataset.replay));
+    return;
+  }
   const restore = target.closest<HTMLElement>('[data-restore]');
   const remove = target.closest<HTMLElement>('[data-delete]');
   if (restore?.dataset.restore) {
@@ -1405,13 +1444,8 @@ document.querySelector('#resetAll')!.addEventListener('click', () => {
   saveSettings();
   paintCeiling();
   paintExplain();
-  scene.setVenue(state.ceiling || null);
   paintChord();
-  syncGliderMesh();
-  if (!state.playing) {
-    showPose(previewLaunch(inputsFromSliders()));
-    scene.snapCamera();
-  }
+  previewSettings();
 });
 document.querySelector('#clear')!.addEventListener('click', () => {
   if (state.flights.length && !window.confirm(state.lang === 'zh' ? '清空所有飞行记录？' : 'Clear all flight records?')) return;
@@ -1428,9 +1462,8 @@ document.querySelector('#clear')!.addEventListener('click', () => {
   paintTable();
   paintResult();
   paintCoach();
-  syncGliderMesh();
-  showPose(previewLaunch(inputsFromSliders()));
-  scene.snapCamera();
+  previewSettings();
+  paintReplay();
 });
 document.querySelector('.cam')!.addEventListener('click', (event) => {
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-cam]');

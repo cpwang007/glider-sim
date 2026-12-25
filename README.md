@@ -68,13 +68,15 @@ The comparison table sits directly under the 3D view, the full width of that col
 
 After each flight the card leads with flight time, then distance, maximum height, and the speed when the band goes slack. During flight the HUD shows speed, wing angle of attack, altitude, and lift and drag in gram-force (so they can be compared with the 6.5 g weight) and in newtons.
 
+Drag the altitude graph or use the arrow keys to scrub a flight. The buttons below it pause at band slack, the peak, the first sampled stall (either half-wing above 0.55 separation), and landing when applicable. Vertical speed is positive on the way up. Select a run number to replay its saved aircraft and venue. Editing a paused flight returns to the launch preview and leaves the recorded run intact.
+
 The chase camera follows the glider. **Side** looks from the east and frames every trajectory currently drawn — the launch, the top of the climb, the glide to the ground, and banked paths that curve off the straight line. The mouse wheel and a two-finger pinch zoom either view. The ground has a 1 m grid and posts every 5 m.
 
 The hint under the numbers is chosen from the simulated motion: a recovered glide, a brief mush at the top of the zoom, a curving banked launch, a spiral dive, a loop, a stall, porpoising, a dive, or a short sinking flight.
 
 ## Physics model
 
-The glider is a rigid body in three dimensions. The integrator is fixed-step classical Runge–Kutta (RK4) with Δt = 1 ms, for at most 18 s, and stops when the center of gravity reaches the ground on the way down. Samples for the drawing and the HUD are kept every 20 ms.
+The glider is a rigid body in three dimensions. The integrator is fixed-step classical Runge–Kutta (RK4) with Δt = 1 ms, for up to 120 s. Flight ends when a fuselage end, wing edge, tail edge or fin tip first reaches the floor. The model projects these points onto the vertical using the current attitude and snaps the glider to contact within one integration step. Wall and ceiling impacts still use the CG. Replay keeps samples every 20 ms plus band release, the highest point, impacts and the final pose.
 
 ### Frames
 
@@ -143,6 +145,8 @@ which is the far-wake result (about twice the wing’s induced angle) with a 0.8
 
 On top of the tail’s rate damping, the wing is given a pitch-damping derivative C_m,q = −10 (moment coefficient per unit of q c / 2V). A textbook wing is closer to −1 or −2; the tail already supplies the larger share through the local-flow calculation above. The extra wing term is there so the short-period motion after the zoom settles into the glide instead of dropping the nose through the floor on the first phugoid half-cycle. It is the least standard number in the model, and it is called out here for that reason. When the center of gravity is behind the neutral point the static margin is negative, and that heavy damping is reduced so the nose runs away into a tumble instead of settling into a long stall. The page shows the static margin beside the CG slider and warns when it is near zero or negative.
 
+Wing warp adds half the incidence difference to the right wing and subtracts half from the left. Both halves use the same quarter-chord reference flow. Their force difference acts at ±¼ span and the roll-rate derivative below supplies roll damping at all warp settings. The HUD shows mean incidence plus flow angle. For a right-side-down stabilizer, the local down axis is (0, −sin φ, cos φ). Both the incoming flow and the resulting tail force use that frame. A downward tail force then points partly left, and an upward force points partly right.
+
 Dihedral does not come from a strip integration. A roll moment C_lβ = −Γ a_w × 0.28 multiplies sideslip, and roll damping is C_lp = −0.45 on the usual pb/2V. The fin’s own force and moment provide the weathercock stability and the yaw damping. Launch bank is the attitude at release: launch elevation, then a roll about the nose. Positive bank rotates the right wing down, so the lift vector gains a component toward the right and the path curves that way. Around 15–30° the glider still climbs and glides, but the track bends. At 45° the bank stays large while it is already descending and the turn tightens into a spiral dive.
 
 Rudder deflection is the vertical fin’s incidence. Positive deflection (trailing edge to the right) pushes the fin left, which yaws the nose right. It adds to whatever turn the launch bank already started. The default is a small +0.5°, a slight built-in right turn. The rudder slider runs from −3° to +3° in 0.1° steps and shows whether that is a straight glide or a left or right circle, with a rough radius at a 4 m/s glide.
@@ -180,7 +184,7 @@ Mechanical energy (kinetic plus gravitational, rotation omitted because it is ti
 ## Assumptions and limits
 
 - No wind, no ground effect, no aeroelastic twist. Rubber losses are a constant efficiency and an added launch mass, not a full hysteresis loop.
-- Rectangular wing and tail. One aerodynamic center per surface, not a vortex lattice.
+- Rectangular wing and tail. Half-wing force differences approximate twist. There is no vortex lattice.
 - The stall curve and C_m,q are shaped so a classroom launch can transition; they are low-Re-plausible, not a fit to one particular airfoil test.
 - Lateral dynamics are a real fin plus two stability derivatives (dihedral and roll damping), not a full strip theory of the wing.
 - The drawn glider is about 1.75× life size so a 27 cm wing is readable on the screen, and the wing thickness is exaggerated a little more so the attitude reads. The wing panels show the dihedral and the decalage. The chase camera sits close during the flight and steps back after landing so the trail does not fill the picture.

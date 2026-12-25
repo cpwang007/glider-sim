@@ -560,6 +560,7 @@ td.time em { display: block; font-style: normal; font-size: 0.68rem; font-weight
 tr.best td { background: #e7f6ef; }
 tr.best td.time { background: #d3f0e2; }
 td.settings { line-height: 1.3; }
+td.run button { background: #eff8f7; color: var(--teal-dark); font: inherit; border: 1px solid #bedbd8; border-radius: 9px; min-height: 40px; cursor: pointer; }
 td.run { white-space: nowrap; font-weight: 700; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 99px; margin-right: 4px; }
 .empty { color: var(--muted); font-size: 0.85rem; margin: 6px 0; }
@@ -806,3 +807,30 @@ html { scrollbar-gutter: stable; }
 .opt-status #optWhy { font-size:.76rem; }
 .opt-status #cancelOptimize { min-height:34px; margin-top:6px; }
 .toolbar button:disabled { cursor:not-allowed; opacity:.55; }
+
+/* Native range input over the altitude trace keeps keyboard and touch seeking. */
+.replay .rate-readout { margin-left: auto; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.replay #replayTime { min-width: 112px; }
+.profile-label, .profile, #events { flex-basis: 100%; }
+.profile-label { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: .78rem; color: var(--muted); }
+.profile-label strong { color: var(--teal-dark); }
+.profile { display: grid; grid-template-columns: 22px 1fr; font-size: .72rem; color: var(--muted); padding-right: 5px; }
+.profile span:last-of-type { align-self: end; }
+.plot { grid-area: 1 / 2 / 3 / 3; position: relative; height: 60px; background: #f2f8f9; }
+.plot svg, #scrub { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
+#scrub { opacity: 0; cursor: ew-resize; touch-action: pan-y; appearance: none; }
+#scrub::-webkit-slider-thumb { appearance: none; width: 1px; height: 60px; }
+#scrub::-moz-range-thumb { width: 1px; height: 60px; border: 0; }
+.plot:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
+#cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: #193951; transform: translateX(-50%); }
+#cursor::before { content: ''; position: absolute; left: -4px; border: 5px solid transparent; border-top: 7px solid #193951; }
+#events { display: flex; gap: 6px; flex-wrap: wrap; }
+#events button { flex: 1; padding: 4px; font-size: .78rem; font-weight: 600; color: var(--teal-dark); background: #eff8f7; }
+#events b { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#events .stallEvent { background: #fff4e3; color: #92400e; }
+#events button:hover { border-color: currentColor; }
+@media (max-width: 1150px) {
+  #events b { display: block; margin-top: 2px; }
+  .replay .rate-readout { flex-basis: 55%; margin-left: 0; }
+  .replay #replayTime { margin-left: auto; }
+}

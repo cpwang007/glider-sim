@@ -36,7 +36,12 @@ describe('advanced design controls', () => {
     const leftDown = simulate({ ...base, stabTilt: -4 * DEG });
     const east = (r: ReturnType<typeof simulate>) => r.samples[r.samples.length - 1]!.east;
     expect(east(rightDown)).not.toBeCloseTo(east(leftDown), 1);
-    expect(east(rightDown)).toBeGreaterThan(east(leftDown));
+    expect(east(rightDown)).toBeCloseTo(-east(leftDown), 5);
+    // At release the tail has zero incidence and sees wing downwash.
+    // Its downforce must point left when the right side is lowered.
+    const release = rightDown.samples.find(s => !s.rubber)!;
+    expect(release.ve).toBeLessThan(0);
+    expect(east(rightDown)).toBeLessThan(east(leftDown));
   });
 
   it('rolls and yaws from a wing warp, with opposite signs', () => {

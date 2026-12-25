@@ -26,6 +26,7 @@ import {
   verticalSurfaceForce,
 } from './aero';
 import { buildAircraft, type Aircraft, type ControlInputs } from './aircraft';
+import { contactHeight, contactPoints } from './contact';
 import { diagnose, type Diagnosis, type Sample } from './diagnose';
 import {
   add,
@@ -117,63 +118,40 @@ function aerodynamics(ac: Aircraft, state: State, out: AeroOut): void {
   out.stall = 0;
   if (speed < 0.35) return;
 
-  let fW = v();
-  let mW = v();
-  let alphaW = 0;
-  let stallW = 0;
-  let liftW = 0;
-  let dragW = 0;
-  let clWing = 0;
-  if (Math.abs(ac.wingWarp) < 1e-8) {
-    const wingV = add(vb, cross(state.om, ac.wingR));
-    const wingSpeed = Math.hypot(wingV.x, wingV.y, wingV.z);
-    const alphaFlowW = Math.atan2(wingV.z, wingV.x);
-    alphaW = alphaFlowW + ac.wing.incidence;
-    const reW = reynolds(wingSpeed, ac.wing.chord, ac.nu);
-    const cW = surfaceCoefficients(alphaW, reW, ac.wing);
-    const qW = 0.5 * ac.rho * wingSpeed * wingSpeed * ac.wing.eta;
-    fW = horizontalSurfaceForce(qW, ac.wing.area, alphaFlowW, cW.cl, cW.cd);
-    mW = cross(ac.wingR, fW);
-    const qHat = (state.om.y * ac.wing.chord) / (2 * Math.max(wingSpeed, 0.5));
-    mW.y += qW * ac.wing.area * ac.wing.chord * (ac.wing.cmAc + ac.wing.cmQ * qHat);
-    liftW = cW.cl * qW * ac.wing.area;
-    dragW = cW.cd * qW * ac.wing.area;
-    stallW = cW.stall;
-    clWing = cW.cl;
-  } else {
-    let qRef = 0;
-    let speedRef = 0.5;
-    for (const side of [1, -1]) {
-      const r = { x: ac.wingR.x, y: side * ac.span * 0.25, z: ac.wingR.z };
-      const wingV = add(vb, cross(state.om, r));
-      const wingSpeed = Math.hypot(wingV.x, wingV.y, wingV.z);
-      const alphaFlowW = Math.atan2(wingV.z, wingV.x);
-      const inc = ac.wing.incidence + side * ac.wingWarp * 0.5;
-      const alpha = alphaFlowW + inc;
-      const reW = reynolds(wingSpeed, ac.wing.chord, ac.nu);
-      const cW = surfaceCoefficients(alpha, reW, ac.wing);
-      const qW = 0.5 * ac.rho * wingSpeed * wingSpeed * ac.wing.eta;
-      const f = horizontalSurfaceForce(qW, ac.wing.area * 0.5, alphaFlowW, cW.cl, cW.cd);
-      const m = cross(r, f);
-      fW = add(fW, f);
-      mW = add(mW, m);
-      liftW += cW.cl * qW * ac.wing.area * 0.5;
-      dragW += cW.cd * qW * ac.wing.area * 0.5;
-      clWing += cW.cl * 0.5;
-      stallW = Math.max(stallW, cW.stall);
-      if (side === 1) {
-        alphaW = alpha;
-        qRef = qW;
-        speedRef = wingSpeed;
-      }
-    }
-    const qHat = (state.om.y * ac.wing.chord) / (2 * Math.max(speedRef, 0.5));
-    mW.y += qRef * ac.wing.area * ac.wing.chord * (ac.wing.cmAc + ac.wing.cmQ * qHat);
+  // Use one wing reference flow at every warp setting. Roll-rate damping
+  // is already in Cl_p below. Adding p × y at each half-wing as well
+  // would count it twice, and only when the warp control is nonzero.
+  const wingV = add(vb, cross(state.om, ac.wingR));
+  const wingSpeed = Math.hypot(wingV.x, wingV.y, wingV.z);
+  const flow = Math.atan2(wingV.z, wingV.x);
+  const alphaW = flow + ac.wing.incidence;
+  const reW = reynolds(wingSpeed, ac.wing.chord, ac.nu);
+  const qW = 0.5 * ac.rho * wingSpeed * wingSpeed * ac.wing.eta;
+  const right = surfaceCoefficients(alphaW + ac.wingWarp / 2, reW, ac.wing);
+  const left = ac.wingWarp === 0 ? right : surfaceCoefficients(alphaW - ac.wingWarp / 2, reW, ac.wing);
+  const clWing = (right.cl + left.cl) / 2;
+  const cdWing = (right.cd + left.cd) / 2;
+  const stallW = Math.max(right.stall, left.stall);
+  const liftW = clWing * qW * ac.wing.area;
+  const dragW = cdWing * qW * ac.wing.area;
+  const fW = horizontalSurfaceForce(qW, ac.wing.area, flow, clWing, cdWing);
+  const mW = cross(ac.wingR, fW);
+  if (ac.wingWarp !== 0) {
+    // Difference of the half-wing forces acting at ±b/4.
+    const diff = horizontalSurfaceForce(qW, ac.wing.area / 2, flow, right.cl - left.cl, right.cd - left.cd);
+    mW.x += diff.z * ac.span / 4;
+    mW.z -= diff.x * ac.span / 4;
   }
+  const qHat = (state.om.y * ac.wing.chord) / (2 * Math.max(wingSpeed, 0.5));
+  mW.y += qW * ac.wing.area * ac.wing.chord * (ac.wing.cmAc + ac.wing.cmQ * qHat);
 
   const tailV = add(vb, cross(state.om, ac.tailR));
   const tailSpeed = Math.hypot(tailV.x, tailV.y, tailV.z);
-  const alphaFlowT = Math.atan2(tailV.z, tailV.x);
+  // Resolve the flow in the tilted tail frame, then rotate its force back.
+  // Right side down gives a local down axis (0, -sin φ, cos φ).
+  const tiltSin = Math.sin(ac.stabTilt);
+  const tiltCos = Math.cos(ac.stabTilt);
+  const alphaFlowT = Math.atan2(tailV.z * tiltCos - tailV.y * tiltSin, tailV.x);
   // A tail above or below the wing plane sits partly out of the rolled-up wake.
   const epsilon = ac.downwashK * clWing * ac.wake;
   const alphaT = alphaFlowT + ac.htail.incidence - epsilon;
@@ -182,14 +160,8 @@ function aerodynamics(ac: Aircraft, state: State, out: AeroOut): void {
   const etaTail = ac.htail.eta + (1 - ac.htail.eta) * (1 - ac.wake) * 0.65;
   const qT = 0.5 * ac.rho * tailSpeed * tailSpeed * etaTail;
   const fT = horizontalSurfaceForce(qT, ac.htail.area, alphaFlowT, cT.cl, cT.cd);
-  if (Math.abs(ac.stabTilt) > 1e-8) {
-    const c = Math.cos(ac.stabTilt);
-    const s = Math.sin(ac.stabTilt);
-    const y = fT.y * c + fT.z * s;
-    const z = -fT.y * s + fT.z * c;
-    fT.y = y;
-    fT.z = z;
-  }
+  fT.y = -fT.z * tiltSin;
+  fT.z *= tiltCos;
   const mT = cross(ac.tailR, fT);
 
   const finV = add(vb, cross(state.om, ac.vtailR));
@@ -438,6 +410,8 @@ export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimRe
     : initialState(ac, inputs.launchAngle, inputs.stretch, inputs.bankAngle ?? 0);
   let rubberOn = !toss && inputs.stretch > 0.005;
   const samples: Sample[] = [];
+  const points = contactPoints(ac);
+  const contactRadius = Math.max(...points.map(mag));
   const aero = zerosAero();
   const rubberF = v();
   const rubberM = v();
@@ -447,7 +421,10 @@ export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimRe
 
   let launchSpeed = toss ? mag(state.vel) : 0;
   let sawRelease = !rubberOn;
-  let maxHeight = -state.pos.z;
+  let peakState = state;
+  let peakTime = 0;
+  let peakRubber = rubberOn;
+  let peakIndex = 0;
   let sane = true;
   let t = 0;
   let nextSample = 0;
@@ -462,7 +439,6 @@ export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimRe
     aerodynamics(ac, state, aero);
     const sample = makeSample(ac, state, t, aero, rubber);
     samples.push(sample);
-    if (sample.altitude > maxHeight) maxHeight = sample.altitude;
   };
 
   record(rubberOn);
@@ -483,10 +459,12 @@ export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimRe
       break;
     }
 
+    let event = false;
     if (rubberOn) {
       const check = rubberAccel(ac, state, true, rubberF, rubberM);
       if (!check.engaged) {
         rubberOn = false;
+        event = true;
         if (!sawRelease) {
           launchSpeed = mag(state.vel);
           sawRelease = true;
@@ -502,7 +480,10 @@ export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimRe
         state.vel.x *= 0.62;
         state.vel.y *= 0.62;
       }
-      if (!ceilingContact) ceilingHits += 1;
+      if (!ceilingContact) {
+        ceilingHits += 1;
+        event = true;
+      }
       ceilingContact = true;
       alt = ceiling;
     } else if (!ceiling || alt < ceiling - 0.2) {
@@ -531,6 +512,7 @@ export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimRe
       if (struck) {
         if (!wallContact) {
           wallHits += 1;
+          event = true;
           state.vel.x *= 0.7;
           state.vel.y *= 0.7;
         }
@@ -543,22 +525,37 @@ export function simulate(inputs: ControlInputs, options: SimOptions = {}): SimRe
         wallContact = false;
       }
     }
-    if (alt > maxHeight) maxHeight = alt;
-    if (alt <= 0.03 && state.vel.z > 0 && t > 0.05) {
-      record(false);
-      break;
+    if (alt > -peakState.pos.z) {
+      peakState = state;
+      peakTime = t;
+      peakRubber = rubberOn;
+      peakIndex = samples.length;
+    }
+    if (alt <= contactRadius) {
+      const height = contactHeight(points, state.q);
+      if (alt <= height) {
+        state.pos.z = -height;
+        record(rubberOn);
+        break;
+      }
     }
 
-    if (t + 1e-9 >= nextSample + SAMPLE_DT) {
-      nextSample += SAMPLE_DT;
-      record(rubberOn);
-    }
+    const due = t + 1e-9 >= nextSample + SAMPLE_DT;
+    if (due) nextSample += SAMPLE_DT;
+    if (due || event) record(rubberOn);
   }
 
   if (samples.length === 0 || samples[samples.length - 1]!.t < t - 0.005) {
     record(rubberOn);
   }
 
+  // The 1 ms peak can lie between 20 ms frames. Keep its exact pose for
+  // replay, without introducing a duplicate timestamp at ceiling impacts.
+  const maxHeight = -peakState.pos.z;
+  if (samples[peakIndex]?.t !== peakTime) {
+    aerodynamics(ac, peakState, aero);
+    samples.splice(peakIndex, 0, makeSample(ac, peakState, peakTime, aero, peakRubber));
+  }
   const end = samples[samples.length - 1]!;
   const diagnosis = diagnose(samples, inputs.launchAngle, inputs.bankAngle ?? 0);
   return {
